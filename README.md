@@ -1,3 +1,5 @@
+<img src="docs/icon.png" alt="" width="96" align="right">
+
 # Picnic → Grocy
 
 Home Assistant integration that books your delivered [Picnic](https://picnic.app) groceries into [Grocy](https://grocy.info) – automatically, after every delivery.
