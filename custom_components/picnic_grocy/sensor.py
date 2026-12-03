@@ -14,6 +14,7 @@ from . import PicnicGrocyConfigEntry
 from .cart import CartCoordinator
 from .const import DOMAIN
 from .coordinator import PicnicGrocyCoordinator
+from .forecast import ForecastCoordinator
 
 MAX_ITEMS_IN_ATTRIBUTES = 100
 
@@ -25,7 +26,11 @@ async def async_setup_entry(
 ) -> None:
     coordinator = entry.runtime_data
     async_add_entities(
-        [LastImportSensor(coordinator), CartSensor(coordinator.cart, coordinator)]
+        [
+            LastImportSensor(coordinator),
+            CartSensor(coordinator.cart, coordinator),
+            ForecastSensor(coordinator.forecast, coordinator),
+        ]
     )
 
 
@@ -113,3 +118,33 @@ class CartSensor(CoordinatorEntity[CartCoordinator], SensorEntity):
                 for item in data.get("items", [])[:MAX_ITEMS_IN_ATTRIBUTES]
             ],
         }
+
+
+class ForecastSensor(CoordinatorEntity[ForecastCoordinator], SensorEntity):
+    """Products that will run out soon, learned from how fast they are used."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "running_low"
+    _attr_icon = "mdi:basket-clock"
+    _attr_native_unit_of_measurement = "Produkte"
+
+    def __init__(self, forecast: ForecastCoordinator, main: PicnicGrocyCoordinator) -> None:
+        super().__init__(forecast)
+        entry = main.config_entry
+        self._attr_unique_id = f"{entry.entry_id}_running_low"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, entry.entry_id)},
+            name="Picnic → Grocy",
+            manufacturer="picnic-grocy",
+            entry_type=DeviceEntryType.SERVICE,
+        )
+
+    @property
+    def native_value(self) -> int | None:
+        data = self.coordinator.data
+        return len(data["items"]) if data else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        data = self.coordinator.data or {}
+        return {"lead_days": data.get("lead_days"), "items": data.get("items", [])}

@@ -34,6 +34,10 @@ OPT_DAILY_TIME: Final = "daily_time"
 OPT_DELIVERY_SENSOR: Final = "delivery_sensor"
 DEFAULT_DAILY_TIME: Final = "20:00:00"
 OPT_FRESH_KEYWORDS: Final = "fresh_keywords"
+OPT_AI_ENTITY: Final = "ai_task_entity"
+OPT_AI_BEST_BEFORE: Final = "ai_best_before"
+OPT_FORECAST_DAYS: Final = "forecast_days"
+OPT_FORECAST_TODO: Final = "forecast_todo"
 
 DEFAULT_OPTIONS: Final = {
     OPT_AUTO_IMPORT: True,
@@ -44,6 +48,8 @@ DEFAULT_OPTIONS: Final = {
     OPT_BBD_DURABLE: 180,
     OPT_SKIP_KEYWORDS: "Pfand, Tüte, Tasche",
     OPT_DAILY_TIME: DEFAULT_DAILY_TIME,
+    OPT_AI_BEST_BEFORE: True,
+    OPT_FORECAST_DAYS: 4,
     OPT_FRESH_KEYWORDS: (
         "Tomate, Gurke, Paprika, Champignon, Pilz, Rucola, Salat, Spinat, "
         "Zucchini, Aubergine, Brokkoli, Blumenkohl, Möhre, Karotte, Lauch, "
@@ -81,6 +87,11 @@ ATTR_PRODUCT: Final = "product"
 ATTR_PICNIC_ID: Final = "picnic_id"
 ATTR_AMOUNT: Final = "amount"
 SERVICE_LOOKUP_BARCODE: Final = "lookup_barcode"
+SERVICE_ESTIMATE_BEST_BEFORE: Final = "estimate_best_before"
+SERVICE_GET_FORECAST: Final = "get_forecast"
+ATTR_PRODUCT_IDS: Final = "product_ids"
+ATTR_ONLY_DEFAULTS: Final = "only_defaults"
+ATTR_UPDATE_STOCK: Final = "update_stock"
 ATTR_BARCODE: Final = "barcode"
 ATTR_ASSIGN: Final = "assign"
 

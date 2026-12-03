@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date
-import json
 import logging
 from pathlib import Path
 import re
@@ -15,6 +14,8 @@ import uuid
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
+from .ai import async_ai_json, parse_json, pick_entity
+from .const import OPT_AI_ENTITY
 from .grocy_api import GrocyError
 from .importer import Importer, best_before
 
@@ -58,18 +59,7 @@ class PendingReceipt:
     data: dict[str, Any] = field(default_factory=dict)
 
 
-def _parse_json(text: Any) -> dict[str, Any]:
-    if isinstance(text, dict):
-        return text
-    raw = str(text or "").strip()
-    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE)
-    start, end = raw.find("{"), raw.rfind("}")
-    if start < 0 or end < start:
-        raise HomeAssistantError("Die KI hat keine lesbare Liste geliefert")
-    try:
-        return json.loads(raw[start : end + 1])
-    except ValueError as err:
-        raise HomeAssistantError("Die KI hat keine lesbare Liste geliefert") from err
+_parse_json = parse_json
 
 
 def _number(value: Any) -> float | None:
@@ -138,16 +128,7 @@ class ReceiptManager:
         return Path(base) / MEDIA_SUBDIR
 
     def _ai_entity(self) -> str:
-        states = self.hass.states.async_entity_ids("ai_task")
-        if not states:
-            raise HomeAssistantError(
-                "Keine KI eingerichtet: Es fehlt eine AI-Task-Entität (z. B. Google Gemini)"
-            )
-        preferred = None
-        prefs = self.hass.data.get("ai_task_preferences")
-        if prefs is not None:
-            preferred = getattr(prefs, "gen_data_entity_id", None)
-        return preferred if preferred in states else sorted(states)[0]
+        return pick_entity(self.hass, self.coordinator.options.get(OPT_AI_ENTITY))
 
     async def async_cleanup(self) -> None:
         """Delete photos of receipts that were never confirmed."""
@@ -191,28 +172,21 @@ class ReceiptManager:
         pending = PendingReceipt(receipt_id, path, user_id)
         self.pending[receipt_id] = pending
         try:
-            response = await self.hass.services.async_call(
-                "ai_task",
-                "generate_data",
-                {
-                    "task_name": "Kassenbon einlesen",
-                    "entity_id": self._ai_entity(),
-                    "instructions": INSTRUCTIONS.format(
-                        products="\n".join(f"{p['id']}: {p['name']}" for p in products)
-                    ),
-                    "attachments": [
-                        {
-                            "media_content_id": f"media-source://media_source/local/{MEDIA_SUBDIR}/{path.name}",
-                            "media_content_type": "image/png" if suffix == ".png" else "image/jpeg",
-                        }
-                    ],
-                },
-                blocking=True,
-                return_response=True,
+            answer = await async_ai_json(
+                self.hass,
+                self._ai_entity(),
+                "Kassenbon einlesen",
+                INSTRUCTIONS.format(
+                    products="\n".join(f"{p['id']}: {p['name']}" for p in products)
+                ),
+                [
+                    {
+                        "media_content_id": f"media-source://media_source/local/{MEDIA_SUBDIR}/{path.name}",
+                        "media_content_type": "image/png" if suffix == ".png" else "image/jpeg",
+                    }
+                ],
             )
-            data = normalize(
-                _parse_json((response or {}).get("data")), {p["id"] for p in products}
-            )
+            data = normalize(answer, {p["id"] for p in products})
         except Exception:
             await self.async_discard(receipt_id)
             raise
@@ -240,6 +214,7 @@ class ReceiptManager:
         if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
             day = date.today().isoformat()
         booked, created, failed = [], [], []
+        created_ids: list[int] = []
         try:
             shop_id = None
             if store:
@@ -270,6 +245,7 @@ class ReceiptManager:
                         name, bool(item.get("chilled"))
                     )
                     created.append(product["name"])
+                    created_ids.append(int(product["id"]))
                 else:
                     product = products.get(int(pid))
                     if product is None:
@@ -294,5 +270,6 @@ class ReceiptManager:
             except (GrocyError, ValueError) as err:
                 failed.append({"name": name, "message": str(err)})
         await self.async_discard(receipt_id)
+        self.coordinator.estimate_later(created_ids)
         _LOGGER.info("Receipt %s booked: %s lines, %s new", receipt_id, len(booked), len(created))
         return {"booked": booked, "created": created, "failed": failed}

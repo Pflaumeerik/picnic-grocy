@@ -45,6 +45,8 @@ from .const import (
     DEFAULT_GROCY_URL,
     DEFAULT_OPTIONS,
     DOMAIN,
+    OPT_AI_BEST_BEFORE,
+    OPT_AI_ENTITY,
     OPT_AUTO_IMPORT,
     OPT_BBD_DURABLE,
     OPT_BBD_PERISHABLE,
@@ -53,6 +55,8 @@ from .const import (
     OPT_DELIVERY_SENSOR,
     OPT_DRY_RUN,
     OPT_FRESH_GROUP_ID,
+    OPT_FORECAST_DAYS,
+    OPT_FORECAST_TODO,
     OPT_FRESH_KEYWORDS,
     OPT_LOCATION_CHILLED_ID,
     OPT_LOCATION_ID,
@@ -267,8 +271,9 @@ class PicnicGrocyOptionsFlow(OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         if user_input is not None:
-            if not user_input.get(OPT_DELIVERY_SENSOR):
-                user_input.pop(OPT_DELIVERY_SENSOR, None)
+            for key in (OPT_DELIVERY_SENSOR, OPT_AI_ENTITY, OPT_FORECAST_TODO):
+                if not user_input.get(key):
+                    user_input.pop(key, None)
             for key in (OPT_LOCATION_ID, OPT_LOCATION_CHILLED_ID, OPT_QU_ID, OPT_FRESH_GROUP_ID):
                 if user_input.get(key) in ("", "0", None):
                     user_input.pop(key, None)
@@ -341,6 +346,22 @@ class PicnicGrocyOptionsFlow(OptionsFlow):
                 vol.Optional(
                     OPT_SKIP_KEYWORDS, default=current[OPT_SKIP_KEYWORDS]
                 ): str,
+                vol.Optional(
+                    OPT_AI_ENTITY,
+                    description={"suggested_value": current.get(OPT_AI_ENTITY)},
+                ): EntitySelector(EntitySelectorConfig(domain="ai_task")),
+                vol.Required(
+                    OPT_AI_BEST_BEFORE, default=current[OPT_AI_BEST_BEFORE]
+                ): BooleanSelector(),
+                vol.Required(
+                    OPT_FORECAST_DAYS, default=current[OPT_FORECAST_DAYS]
+                ): NumberSelector(
+                    NumberSelectorConfig(min=1, max=30, step=1, mode=NumberSelectorMode.BOX)
+                ),
+                vol.Optional(
+                    OPT_FORECAST_TODO,
+                    description={"suggested_value": current.get(OPT_FORECAST_TODO)},
+                ): EntitySelector(EntitySelectorConfig(domain="todo")),
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema)

@@ -14,6 +14,12 @@
     },
     "lookup_barcode": {
       "service": "mdi:barcode-scan"
+    },
+    "estimate_best_before": {
+      "service": "mdi:calendar-clock"
+    },
+    "get_forecast": {
+      "service": "mdi:basket-clock"
     }
   }
 }

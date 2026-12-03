@@ -57,6 +57,12 @@ Needs an `ai_task` entity that supports attachments. The photo is stored in `/me
 
 Tip (Android/iOS companion app): open the panel and add it to the home screen for one-tap access.
 
+## AI best-before days and "running low" (since 0.6.0)
+
+- **Best-before by AI:** new products (from Picnic or a receipt) get a shelf life estimated by your AI Task entity instead of the flat 7/180 days, plus days after opening. `picnic_grocy.estimate_best_before` does the same for existing products (default: those still on the flat value) and re-dates stock entries whose date was only that guess; dates set by hand are kept.
+- **Running low:** learns from Grocy's stock journal how fast each product is used (at least 3 "consume" bookings in 60 days, thrown-away food excluded) and lists products that run out within N days in the sensor **"Running low"**. Optionally they are put on a to-do list of your choice (no duplicates). `picnic_grocy.get_forecast` returns the list.
+- Option **"AI for receipts and best-before dates"** picks the AI Task entity (e.g. Gemini or Anthropic Claude); empty = HA's default.
+
 ## Options
 
 Auto import · dry run · create unknown products · match by exact name · storage location and quantity unit for new products · default due days for fresh and long-life products · keywords to skip (default: `Pfand, Tüte, Tasche`).
@@ -97,6 +103,8 @@ Lieferungen, die es beim Einrichten schon gab, werden nicht automatisch importie
 **Barcodes und „schon im Haus“ (ab 0.4.0):** `picnic_grocy.lookup_barcode` ordnet einen Verpackungs-Barcode (EAN) über Picnic exakt dem Grocy-Produkt zu und speichert ihn auf Wunsch. Kennt Picnic ihn nicht, gibt es Vorschläge über Open Food Facts. Der Warenkorb zeigt bei jedem Artikel, wie viel davon noch im Haus ist.
 
 **Kassenbons (ab 0.5.0):** Seite „Kassenbon“ in der Seitenleiste, für alle Benutzer. Bon fotografieren, die KI (z. B. Gemini über AI Task) liest ihn, ihr prüft und korrigiert die Zeilen und bucht sie in Grocy ein – mit Preis, Kaufdatum und Geschäft. Das Foto liegt nur bis zum Einbuchen in `/media/kassenbons` und geht zum Auslesen an den KI-Anbieter.
+
+**KI-Haltbarkeit und „Geht bald aus“ (ab 0.6.0):** Neue Produkte bekommen eine von der KI geschätzte Haltbarkeit statt pauschal 7/180 Tage; `picnic_grocy.estimate_best_before` korrigiert vorhandene Produkte und deren geschätzte Bestandsdaten. Der Sensor „Geht bald aus“ lernt aus dem Grocy-Journal, wie schnell ihr etwas verbraucht, und kann knappe Produkte auf eine To-do-Liste setzen. In den Optionen lässt sich die KI wählen (z. B. Gemini oder Claude).
 
 **Grocy-App in HA:** Adresse `http://a0d7b954-grocy`. Die App liefert ihre API nur aus, wenn in ihren Netzwerk-Einstellungen ein Port eingetragen ist (z. B. `9192`).
 

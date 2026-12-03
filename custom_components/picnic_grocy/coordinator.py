@@ -18,6 +18,7 @@ from .const import (
     DEFAULT_OPTIONS,
     DOMAIN,
     EVENT_IMPORTED,
+    OPT_AI_BEST_BEFORE,
     OPT_AUTO_IMPORT,
     OPT_DRY_RUN,
     STORAGE_VERSION,
@@ -63,6 +64,7 @@ class PicnicGrocyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.options_at_setup = dict(entry.options)
         self.cart: Any = None  # CartCoordinator, set in async_setup_entry
         self.receipts: Any = None  # ReceiptManager, set in async_setup_entry
+        self.forecast: Any = None  # ForecastCoordinator, set in async_setup_entry
 
     @property
     def options(self) -> dict[str, Any]:
@@ -142,6 +144,8 @@ class PicnicGrocyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self.cart is not None:
             # Keep the cart sensor roughly current without polling all day.
             await self.cart.async_refresh()
+        if self.forecast is not None:
+            await self.forecast.async_refresh()
 
         return {
             "last_result": self._state.get("last_result"),
@@ -197,6 +201,10 @@ class PicnicGrocyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         await self._save()
 
         self._announce(result)
+        if not dry_run:
+            self.estimate_later(
+                [int(i.product_id) for i in result.items if i.status == "created" and i.product_id]
+            )
         if not self._updating:
             self.async_set_updated_data(
                 {
@@ -206,6 +214,25 @@ class PicnicGrocyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 }
             )
         return result
+
+    def estimate_later(self, product_ids: list[int]) -> None:
+        """Let the AI estimate best-before days for new products, in the background."""
+        if (
+            not product_ids
+            or not self.options.get(OPT_AI_BEST_BEFORE, True)
+            or not self.hass.states.async_entity_ids("ai_task")
+        ):
+            return
+
+        async def _run() -> None:
+            from .best_before import async_estimate  # noqa: PLC0415
+
+            try:
+                await async_estimate(self, product_ids)
+            except HomeAssistantError as err:
+                _LOGGER.warning("Best-before estimate failed: %s", err)
+
+        self.hass.async_create_background_task(_run(), f"{DOMAIN} best-before")
 
     def _announce(self, result: ImportResult) -> None:
         summary = result.summary

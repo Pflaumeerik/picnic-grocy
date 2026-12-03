@@ -112,5 +112,18 @@ class GrocyClient:
             {"product_id": product_id, "barcode": barcode, "note": note},
         )
 
+    async def update_product(self, product_id: int, fields: dict[str, Any]) -> None:
+        await self._request("PUT", f"/objects/products/{product_id}", fields)
+
+    async def stock_entries(self, product_id: int) -> list[dict[str, Any]]:
+        return await self._request("GET", f"/stock/products/{product_id}/entries") or []
+
+    async def update_stock_entry(self, entry_id: int, fields: dict[str, Any]) -> None:
+        await self._request("PUT", f"/stock/entry/{entry_id}", fields)
+
+    async def stock_log(self) -> list[dict[str, Any]]:
+        """Stock journal (consume, purchase, …), oldest first."""
+        return await self._request("GET", "/objects/stock_log") or []
+
     async def add_stock(self, product_id: int, fields: dict[str, Any]) -> None:
         await self._request("POST", f"/stock/products/{product_id}/add", fields)

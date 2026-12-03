@@ -96,3 +96,32 @@ lookup_barcode:
       selector:
         config_entry:
           integration: picnic_grocy
+estimate_best_before:
+  fields:
+    product_ids:
+      required: false
+      example: "[12, 13]"
+      selector:
+        object:
+    only_defaults:
+      required: false
+      default: true
+      selector:
+        boolean:
+    update_stock:
+      required: false
+      default: true
+      selector:
+        boolean:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: picnic_grocy
+get_forecast:
+  fields:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: picnic_grocy

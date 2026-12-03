@@ -67,6 +67,9 @@ class FakeGrocy:
         self.stock: list[tuple[int, dict[str, Any]]] = []
         self.fail_add_for: set[int] = set()
         self.shops: dict[int, str] = {}
+        self.log: list[dict[str, Any]] = []
+        self.entries: dict[int, list[dict[str, Any]]] = {}
+        self.updated_entries: dict[int, dict[str, Any]] = {}
 
     async def system_info(self):
         return {"grocy_version": {"Version": "4.7.1"}}
@@ -82,6 +85,18 @@ class FakeGrocy:
 
     async def products(self):
         return list(self.prods.values())
+
+    async def stock_log(self):
+        return list(self.log)
+
+    async def update_product(self, product_id, fields):
+        self.prods[product_id].update(fields)
+
+    async def stock_entries(self, product_id):
+        return list(self.entries.get(product_id, []))
+
+    async def update_stock_entry(self, entry_id, fields):
+        self.updated_entries[entry_id] = fields
 
     async def shopping_locations(self):
         return [{"id": i, "name": n} for i, n in self.shops.items()]

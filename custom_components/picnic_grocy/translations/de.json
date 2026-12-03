@@ -68,7 +68,11 @@
           "location_chilled_id": "Lagerort für neue Kühlware",
           "fresh_product_group_id": "Produktgruppe für neue Frischware",
           "daily_time": "Tägliche Prüfung um",
-          "delivery_sensor": "Picnic-Lieferungssensor (optional)"
+          "delivery_sensor": "Picnic-Lieferungssensor (optional)",
+          "ai_task_entity": "KI für Kassenbons und Haltbarkeit",
+          "ai_best_before": "Haltbarkeit neuer Produkte von der KI schätzen lassen",
+          "forecast_days": "„Geht bald aus“: so viele Tage im Voraus warnen",
+          "forecast_todo": "Knappe Produkte auf diese To-do-Liste setzen (optional)"
         },
         "data_description": {
           "dry_run": "Eingeschaltet lassen, bis ein Probeimport passt.",
@@ -77,7 +81,9 @@
           "location_chilled_id": "Picnic kennzeichnet Kühlware. Automatisch = Lagerort namens Kühlschrank.",
           "fresh_product_group_id": "Damit Automationen Frischware gesondert behandeln können. Automatisch = Gruppe namens Frischware.",
           "daily_time": "Einmal täglich wird zu dieser Uhrzeit bei Picnic nachgefragt.",
-          "delivery_sensor": "„Lieferzeit der letzten Bestellung“ der Picnic-Integration. Ändert er sich, wird in den folgenden Stunden mehrmals nach der Lieferung geschaut. Leer = automatisch gefunden."
+          "delivery_sensor": "„Lieferzeit der letzten Bestellung“ der Picnic-Integration. Ändert er sich, wird in den folgenden Stunden mehrmals nach der Lieferung geschaut. Leer = automatisch gefunden.",
+          "ai_task_entity": "Leer = Standard-KI von Home Assistant.",
+          "forecast_days": "Gelernt aus eurem Verbrauch (mindestens 3 Ausbuchungen in 60 Tagen)."
         }
       }
     }
@@ -97,6 +103,9 @@
       },
       "cart": {
         "name": "Warenkorb"
+      },
+      "running_low": {
+        "name": "Geht bald aus"
       }
     },
     "button": {
@@ -197,6 +206,38 @@
           "name": "In Grocy speichern",
           "description": "Erkennt Picnic das Produkt, den Barcode in Grocy speichern."
         },
+        "config_entry_id": {
+          "name": "Konto",
+          "description": "Nur bei mehreren Picnic-Konten nötig."
+        }
+      }
+    },
+    "estimate_best_before": {
+      "name": "Haltbarkeit schätzen",
+      "description": "Lässt die KI die Haltbarkeit je Produkt schätzen und speichert sie in Grocy; Bestände mit geschätztem Datum werden neu datiert.",
+      "fields": {
+        "product_ids": {
+          "name": "Produkt-IDs",
+          "description": "Nur diese Grocy-Produkte. Leer = alle."
+        },
+        "only_defaults": {
+          "name": "Nur Standardwerte",
+          "description": "Nur Produkte, die noch den pauschalen Wert haben (z. B. 7 oder 180 Tage)."
+        },
+        "update_stock": {
+          "name": "Bestandsdaten anpassen",
+          "description": "Bestände neu datieren, deren MHD nur der alte Schätzwert war."
+        },
+        "config_entry_id": {
+          "name": "Konto",
+          "description": "Nur bei mehreren Picnic-Konten nötig."
+        }
+      }
+    },
+    "get_forecast": {
+      "name": "„Geht bald aus“ abrufen",
+      "description": "Berechnet neu, welche Produkte bald ausgehen, und gibt sie zurück.",
+      "fields": {
         "config_entry_id": {
           "name": "Konto",
           "description": "Nur bei mehreren Picnic-Konten nötig."
