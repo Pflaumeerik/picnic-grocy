@@ -113,3 +113,31 @@ async def test_no_ai_entity(hass: HomeAssistant, tmp_path) -> None:
     with pytest.raises(HomeAssistantError):
         await entry.runtime_data.receipts.async_analyze(b"x", "image/jpeg", None)
     assert not any((tmp_path / "kassenbons").iterdir())
+
+
+async def test_shelf_photo_sets_inventory(hass: HomeAssistant, tmp_path) -> None:
+    hass.config.media_dirs = {"local": str(tmp_path)}
+    entry, _, grocy = await _setup(hass)
+    grocy.stock.append((1, {"amount": 3}))
+    calls = await _with_ai(hass, {"items": [
+        {"text": "2 Packungen Nudeln", "name": "Spaghetti", "amount": 2, "product_id": 1},
+        {"text": "Joghurtbecher", "name": "Bio Joghurt", "amount": 4, "product_id": None, "chilled": True},
+    ]})
+    manager = entry.runtime_data.receipts
+    result = await manager.async_analyze(b"x", "image/jpeg", None, "shelf")
+    assert "Kühlschrank, Tiefkühler, Regal" in calls[0]["instructions"]
+    assert result["mode"] == "shelf"
+    assert result["items"][0]["in_stock"] == 3
+    assert {loc["name"] for loc in result["locations"]} == {"Kühlschrank", "Vorrat"}
+    booked = await manager.async_book(result["receipt_id"], {
+        "location_id": 2,
+        "items": [
+            {"name": "Spaghetti", "amount": 2, "product_id": 1},
+            {"name": "Bio Joghurt", "amount": 4, "product_id": "new", "chilled": True},
+        ],
+    })
+    assert grocy.inventoried[1]["new_amount"] == 2 and grocy.inventoried[1]["location_id"] == 2
+    new_id = next(p["id"] for p in grocy.prods.values() if p["name"] == "Bio Joghurt")
+    assert grocy.prods[new_id]["location_id"] == 2
+    assert grocy.inventoried[new_id]["new_amount"] == 4
+    assert booked["created"] == ["Bio Joghurt"]

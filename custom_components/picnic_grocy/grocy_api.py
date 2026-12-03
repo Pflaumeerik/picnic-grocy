@@ -125,5 +125,9 @@ class GrocyClient:
         """Stock journal (consume, purchase, …), oldest first."""
         return await self._request("GET", "/objects/stock_log") or []
 
+    async def inventory(self, product_id: int, fields: dict[str, Any]) -> None:
+        """Set the stock of a product to new_amount (Grocy books the difference)."""
+        await self._request("POST", f"/stock/products/{product_id}/inventory", fields)
+
     async def add_stock(self, product_id: int, fields: dict[str, Any]) -> None:
         await self._request("POST", f"/stock/products/{product_id}/add", fields)

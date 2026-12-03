@@ -70,6 +70,7 @@ class FakeGrocy:
         self.log: list[dict[str, Any]] = []
         self.entries: dict[int, list[dict[str, Any]]] = {}
         self.updated_entries: dict[int, dict[str, Any]] = {}
+        self.inventoried: dict[int, dict[str, Any]] = {}
 
     async def system_info(self):
         return {"grocy_version": {"Version": "4.7.1"}}
@@ -85,6 +86,9 @@ class FakeGrocy:
 
     async def products(self):
         return list(self.prods.values())
+
+    async def inventory(self, product_id, fields):
+        self.inventoried[product_id] = fields
 
     async def stock_log(self):
         return list(self.log)

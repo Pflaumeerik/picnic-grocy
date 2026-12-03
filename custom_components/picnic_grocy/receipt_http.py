@@ -62,15 +62,17 @@ class ReceiptUploadView(HomeAssistantView):
         user = request.get("hass_user")
         try:
             reader = await request.multipart()
-            image, content_type = b"", "image/jpeg"
+            image, content_type, mode = b"", "image/jpeg", "receipt"
             async for part in reader:
                 if part.name == "image":
                     content_type = part.headers.get("Content-Type", content_type)
                     image = await part.read(decode=False)
+                elif part.name == "mode":
+                    mode = (await part.text()).strip()
             if not image:
                 raise HomeAssistantError("Kein Foto erhalten")
             result = await _manager(hass).async_analyze(
-                bytes(image), content_type, user.id if user else None
+                bytes(image), content_type, user.id if user else None, mode
             )
         except HomeAssistantError as err:
             return _error(err)
@@ -121,9 +123,9 @@ async def async_register(hass: HomeAssistant) -> None:
         hass,
         frontend_url_path=PANEL_URL,
         webcomponent_name=PANEL_ELEMENT,
-        sidebar_title="Kassenbon",
+        sidebar_title="Kassenbon & Vorrat",
         sidebar_icon="mdi:receipt-text-outline",
-        module_url=f"{STATIC_URL}/receipt-panel.js?v=0.6.0",
+        module_url=f"{STATIC_URL}/receipt-panel.js?v=0.8.0",
         require_admin=False,
     )
 

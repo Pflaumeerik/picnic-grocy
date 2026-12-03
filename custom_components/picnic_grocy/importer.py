@@ -262,7 +262,9 @@ class Importer:
             await self._grocy.add_stock(int(product["id"]), fields)
         item.status = status
 
-    async def create_plain_product(self, name: str, chilled: bool) -> dict[str, Any]:
+    async def create_plain_product(
+        self, name: str, chilled: bool, location_id: int | None = None
+    ) -> dict[str, Any]:
         """New product without Picnic barcode (e.g. from a shop receipt)."""
         await self._defaults()
         by_name = await self._by_name()
@@ -278,7 +280,8 @@ class Importer:
         fields: dict[str, Any] = {
             "name": name.strip(),
             "description": "Angelegt über Kassenbon",
-            "location_id": self._chilled_location_id if chilled else self._location_id,
+            "location_id": location_id
+            or (self._chilled_location_id if chilled else self._location_id),
             "qu_id_purchase": self._qu_id,
             "qu_id_stock": self._qu_id,
             "default_best_before_days": int(days),

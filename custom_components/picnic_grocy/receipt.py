@@ -49,6 +49,23 @@ Produktliste (ID: Name):
 """
 
 
+SHELF_INSTRUCTIONS = """Du siehst ein Foto aus einem Haushalt: Kühlschrank, Tiefkühler, Regal oder Vorratsschrank.
+Erkenne jedes unterscheidbare Produkt (Packungen, Flaschen, Gläser, Obst/Gemüse) und zähle es.
+Antworte NUR mit JSON, ohne Erklärung:
+{{"items": [{{"text": "kurze Beschreibung, was zu sehen ist", "name": "Produktname mit Marke, falls lesbar",
+   "amount": Anzahl als ganze Zahl, "product_id": ID aus der Produktliste unten oder null,
+   "chilled": true bei Kühlware, "skip": false}}]}}
+
+Regeln:
+- product_id nur, wenn es erkennbar dasselbe Produkt wie in der Liste ist (Marke und Sorte passen). Sonst null.
+- Gleiche Packungen zusammenfassen (3 Joghurtbecher = amount 3). Lose Ware (Äpfel, Zwiebeln) als Stückzahl.
+- Nichts erfinden: Was du nicht sicher erkennst, lieber weglassen. Keine Behälter mit unbekanntem Inhalt.
+
+Produktliste (ID: Name):
+{products}
+"""
+
+
 @dataclass
 class PendingReceipt:
     """A read receipt waiting for confirmation."""
@@ -57,6 +74,7 @@ class PendingReceipt:
     path: Path
     user_id: str | None
     data: dict[str, Any] = field(default_factory=dict)
+    mode: str = "receipt"
 
 
 _parse_json = parse_json
@@ -154,9 +172,14 @@ class ReceiptManager:
         )
 
     async def async_analyze(
-        self, image: bytes, content_type: str, user_id: str | None
+        self, image: bytes, content_type: str, user_id: str | None, mode: str = "receipt"
     ) -> dict[str, Any]:
-        """Save the photo, let the AI read it and return the lines for review."""
+        """Save the photo, let the AI read it and return the lines for review.
+
+        mode "receipt": shop receipt → purchases. mode "shelf": photo of a fridge
+        compartment or shelf → inventory (sets the counted amount).
+        """
+        shelf = mode == "shelf"
         if len(image) > MAX_IMAGE_BYTES:
             raise HomeAssistantError("Das Foto ist zu groß")
         products = await self.async_products()
@@ -169,14 +192,14 @@ class ReceiptManager:
             path.write_bytes(image)
 
         await self.hass.async_add_executor_job(_save)
-        pending = PendingReceipt(receipt_id, path, user_id)
+        pending = PendingReceipt(receipt_id, path, user_id, mode="shelf" if shelf else "receipt")
         self.pending[receipt_id] = pending
         try:
             answer = await async_ai_json(
                 self.hass,
                 self._ai_entity(),
-                "Kassenbon einlesen",
-                INSTRUCTIONS.format(
+                "Regal erfassen" if shelf else "Kassenbon einlesen",
+                (SHELF_INSTRUCTIONS if shelf else INSTRUCTIONS).format(
                     products="\n".join(f"{p['id']}: {p['name']}" for p in products)
                 ),
                 [
@@ -191,10 +214,33 @@ class ReceiptManager:
             await self.async_discard(receipt_id)
             raise
         names = {p["id"]: p["name"] for p in products}
+        stock: dict[int, float] = {}
+        locations: list[dict[str, Any]] = []
+        if shelf:
+            try:
+                stock = {
+                    int(s["product_id"]): float(s.get("amount") or 0)
+                    for s in await self.coordinator.grocy.stock_overview()
+                }
+                locations = [
+                    {"id": int(loc["id"]), "name": loc.get("name") or ""}
+                    for loc in await self.coordinator.grocy.locations()
+                ]
+            except GrocyError as err:
+                await self.async_discard(receipt_id)
+                raise HomeAssistantError(f"Grocy: {err}") from err
         for item in data["items"]:
             item["product_name"] = names.get(item["product_id"])
+            if shelf:
+                item["in_stock"] = stock.get(item["product_id"], 0.0) if item["product_id"] else 0.0
         pending.data = data
-        return {"receipt_id": receipt_id, **data, "products": products}
+        return {
+            "receipt_id": receipt_id,
+            "mode": pending.mode,
+            **data,
+            "products": products,
+            "locations": locations,
+        }
 
     async def async_discard(self, receipt_id: str) -> None:
         pending = self.pending.pop(receipt_id, None)
@@ -207,6 +253,8 @@ class ReceiptManager:
         """Book the confirmed lines. Items: name, amount, unit_price, product_id ('new' = create)."""
         if receipt_id not in self.pending:
             raise HomeAssistantError("Dieser Bon ist nicht mehr offen – bitte neu fotografieren")
+        if self.pending[receipt_id].mode == "shelf":
+            return await self._book_shelf(receipt_id, payload)
         grocy = self.coordinator.grocy
         importer = Importer(grocy, self.coordinator.options)
         store = str(payload.get("store") or "").strip()
@@ -272,4 +320,58 @@ class ReceiptManager:
         await self.async_discard(receipt_id)
         self.coordinator.estimate_later(created_ids)
         _LOGGER.info("Receipt %s booked: %s lines, %s new", receipt_id, len(booked), len(created))
+        return {"booked": booked, "created": created, "failed": failed}
+
+    async def _book_shelf(self, receipt_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """Inventory: set each counted product to the counted amount at the chosen location."""
+        grocy = self.coordinator.grocy
+        importer = Importer(grocy, self.coordinator.options)
+        try:
+            location_id = int(payload.get("location_id") or 0) or None
+        except (TypeError, ValueError):
+            location_id = None
+        try:
+            products = {int(p["id"]): p for p in await grocy.products()}
+        except GrocyError as err:
+            raise HomeAssistantError(f"Grocy: {err}") from err
+        today = date.today()
+        booked, created, failed = [], [], []
+        created_ids: list[int] = []
+        for item in payload.get("items") or []:
+            name = str(item.get("name") or "").strip()
+            pid = item.get("product_id")
+            try:
+                amount = max(0, int(float(item.get("amount") or 0)))
+            except (TypeError, ValueError):
+                amount = 0
+            try:
+                if pid in (None, "", "skip"):
+                    continue
+                if pid == "new":
+                    if not name or amount == 0:
+                        continue
+                    product = await importer.create_plain_product(
+                        name, bool(item.get("chilled")), location_id
+                    )
+                    created.append(product["name"])
+                    created_ids.append(int(product["id"]))
+                else:
+                    product = products.get(int(pid))
+                    if product is None:
+                        raise GrocyError(f"Produkt {pid} gibt es nicht mehr")
+                days = product.get("default_best_before_days")
+                fields: dict[str, Any] = {
+                    "new_amount": amount,
+                    "best_before_date": best_before(
+                        int(days) if days not in (None, "") else 0, today
+                    ),
+                }
+                if location_id:
+                    fields["location_id"] = location_id
+                await grocy.inventory(int(product["id"]), fields)
+                booked.append({"name": product["name"], "amount": amount})
+            except (GrocyError, ValueError) as err:
+                failed.append({"name": name, "message": str(err)})
+        await self.async_discard(receipt_id)
+        self.coordinator.estimate_later(created_ids)
         return {"booked": booked, "created": created, "failed": failed}
