@@ -92,6 +92,7 @@ SERVICE_GET_FORECAST: Final = "get_forecast"
 ATTR_PRODUCT_IDS: Final = "product_ids"
 ATTR_ONLY_DEFAULTS: Final = "only_defaults"
 ATTR_UPDATE_STOCK: Final = "update_stock"
+ATTR_FIX_LOCATION: Final = "fix_location"
 ATTR_BARCODE: Final = "barcode"
 ATTR_ASSIGN: Final = "assign"
 

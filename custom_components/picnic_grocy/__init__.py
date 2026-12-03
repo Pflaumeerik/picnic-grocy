@@ -27,6 +27,7 @@ from .const import (
     ATTR_DEBUG,
     ATTR_DELIVERY_ID,
     ATTR_DRY_RUN,
+    ATTR_FIX_LOCATION,
     ATTR_ONLY_DEFAULTS,
     ATTR_PICNIC_ID,
     ATTR_PRODUCT,
@@ -99,6 +100,7 @@ ESTIMATE_SCHEMA = vol.Schema(
         vol.Optional(ATTR_PRODUCT_IDS): vol.All(cv.ensure_list, [vol.Coerce(int)]),
         vol.Optional(ATTR_ONLY_DEFAULTS, default=True): cv.boolean,
         vol.Optional(ATTR_UPDATE_STOCK, default=True): cv.boolean,
+        vol.Optional(ATTR_FIX_LOCATION, default=False): cv.boolean,
     }
 )
 LOOKUP_SCHEMA = vol.Schema(
@@ -171,6 +173,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             call.data.get(ATTR_PRODUCT_IDS),
             call.data[ATTR_ONLY_DEFAULTS],
             call.data[ATTR_UPDATE_STOCK],
+            call.data[ATTR_FIX_LOCATION],
         )
 
     async def _forecast(call: ServiceCall) -> ServiceResponse:

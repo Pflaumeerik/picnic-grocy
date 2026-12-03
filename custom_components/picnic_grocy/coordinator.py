@@ -228,7 +228,7 @@ class PicnicGrocyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             from .best_before import async_estimate  # noqa: PLC0415
 
             try:
-                await async_estimate(self, product_ids)
+                await async_estimate(self, product_ids, fix_location=True)
             except HomeAssistantError as err:
                 _LOGGER.warning("Best-before estimate failed: %s", err)
 

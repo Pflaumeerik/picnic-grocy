@@ -231,6 +231,10 @@
         "config_entry_id": {
           "name": "Account",
           "description": "Only needed with several Picnic accounts."
+        },
+        "fix_location": {
+          "name": "Fix storage location",
+          "description": "Move frozen goods to the freezer (and chilled goods from the general location to the fridge), stock included."
         }
       }
     },

@@ -231,6 +231,10 @@
         "config_entry_id": {
           "name": "Konto",
           "description": "Nur bei mehreren Picnic-Konten nötig."
+        },
+        "fix_location": {
+          "name": "Lagerort korrigieren",
+          "description": "Tiefkühlware in den Tiefkühler verschieben (und Kühlware vom allgemeinen Lagerort in den Kühlschrank), samt Bestand."
         }
       }
     },

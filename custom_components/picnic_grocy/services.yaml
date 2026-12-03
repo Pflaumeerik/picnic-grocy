@@ -113,6 +113,11 @@ estimate_best_before:
       default: true
       selector:
         boolean:
+    fix_location:
+      required: false
+      default: false
+      selector:
+        boolean:
     config_entry_id:
       required: false
       selector:

@@ -101,3 +101,29 @@ async def test_forecast_sensor_and_todo(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
     state = next(s for s in hass.states.async_all("sensor") if s.entity_id.endswith("running_low"))
     assert state.state == "2"
+
+
+async def test_estimate_moves_frozen_goods(hass: HomeAssistant) -> None:
+    entry, _, grocy = await _setup(hass, {"location_id": 3})
+
+    async def locations():
+        return [{"id": 2, "name": "Kühlschrank"}, {"id": 3, "name": "Küche"},
+                {"id": 4, "name": "Tiefkühler", "is_freezer": 1}]
+
+    grocy.locations = locations
+    grocy.prods[5] = {"id": 5, "name": "Backofen Frites", "default_best_before_days": 180, "location_id": 3}
+    grocy.prods[6] = {"id": 6, "name": "Salami", "default_best_before_days": 7, "location_id": 2}
+    grocy.entries[5] = [{"id": 70, "amount": 1, "purchased_date": "2026-12-01",
+                         "best_before_date": "2027-05-30", "location_id": 3, "price": 2, "open": 0}]
+    await _fake_ai(hass, {"items": [
+        {"id": 5, "days": 365, "days_after_open": 0, "storage": "freezer"},
+        {"id": 6, "days": 30, "days_after_open": 7, "storage": "pantry"},
+    ]})
+    result = await hass.services.async_call(
+        DOMAIN, "estimate_best_before", {"product_ids": [5, 6], "fix_location": True},
+        blocking=True, return_response=True)
+    assert grocy.prods[5]["location_id"] == 4
+    assert grocy.prods[6]["location_id"] == 2  # never moved out of the fridge by the AI
+    assert grocy.updated_entries[70]["location_id"] == 4
+    assert grocy.updated_entries[70]["best_before_date"] == "2027-12-01"
+    assert next(c for c in result["changed"] if c["product_id"] == 5)["moved_to"] == "Tiefkühler"
