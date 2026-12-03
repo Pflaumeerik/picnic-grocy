@@ -262,6 +262,33 @@ class Importer:
             await self._grocy.add_stock(int(product["id"]), fields)
         item.status = status
 
+    async def create_plain_product(self, name: str, chilled: bool) -> dict[str, Any]:
+        """New product without Picnic barcode (e.g. from a shop receipt)."""
+        await self._defaults()
+        by_name = await self._by_name()
+        if name.strip().lower() in by_name:
+            return by_name[name.strip().lower()]
+        art = PicnicArticle("", name, None, 1, None, chilled)
+        fresh = self.is_fresh(art)
+        days = (
+            self._opt.get(OPT_BBD_PERISHABLE, 7)
+            if fresh
+            else self._opt.get(OPT_BBD_DURABLE, 180)
+        )
+        fields: dict[str, Any] = {
+            "name": name.strip(),
+            "description": "Angelegt über Kassenbon",
+            "location_id": self._chilled_location_id if chilled else self._location_id,
+            "qu_id_purchase": self._qu_id,
+            "qu_id_stock": self._qu_id,
+            "default_best_before_days": int(days),
+        }
+        if fresh and self._fresh_group_id is not None:
+            fields["product_group_id"] = self._fresh_group_id
+        product = {**fields, "id": await self._grocy.create_product(fields)}
+        by_name[name.strip().lower()] = product
+        return product
+
     async def _create_product(
         self, art: PicnicArticle, barcode: str, dry_run: bool
     ) -> dict[str, Any]:

@@ -66,6 +66,7 @@ class FakeGrocy:
         self.barcodes: dict[str, int] = {}
         self.stock: list[tuple[int, dict[str, Any]]] = []
         self.fail_add_for: set[int] = set()
+        self.shops: dict[int, str] = {}
 
     async def system_info(self):
         return {"grocy_version": {"Version": "4.7.1"}}
@@ -81,6 +82,14 @@ class FakeGrocy:
 
     async def products(self):
         return list(self.prods.values())
+
+    async def shopping_locations(self):
+        return [{"id": i, "name": n} for i, n in self.shops.items()]
+
+    async def create_shopping_location(self, name):
+        sid = len(self.shops) + 1
+        self.shops[sid] = name
+        return sid
 
     async def product_barcodes(self):
         return [

@@ -78,6 +78,13 @@ class GrocyClient:
     async def products(self) -> list[dict[str, Any]]:
         return await self._request("GET", "/objects/products") or []
 
+    async def shopping_locations(self) -> list[dict[str, Any]]:
+        return await self._request("GET", "/objects/shopping_locations") or []
+
+    async def create_shopping_location(self, name: str) -> int:
+        data = await self._request("POST", "/objects/shopping_locations", {"name": name})
+        return int(data["created_object_id"])
+
     async def product_barcodes(self) -> list[dict[str, Any]]:
         return await self._request("GET", "/objects/product_barcodes") or []
 

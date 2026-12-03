@@ -42,6 +42,9 @@ from .const import (
 from .coordinator import PicnicGrocyCoordinator
 from .grocy_api import GrocyClient
 from .picnic_api import PicnicClient
+from .receipt import ReceiptManager
+from .receipt_http import async_register as async_register_receipt_http
+from .receipt_http import async_unregister_panel
 from .scheduler import ImportScheduler
 
 PLATFORMS = [Platform.BUTTON, Platform.SENSOR]
@@ -176,6 +179,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: PicnicGrocyConfigEntry) 
     )
     # The cart is a nice-to-have: a failing first fetch must not block setup.
     await coordinator.cart.async_refresh()
+    coordinator.receipts = ReceiptManager(hass, coordinator)
+    await coordinator.receipts.async_cleanup()
     entry.runtime_data = coordinator
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -183,6 +188,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: PicnicGrocyConfigEntry) 
     scheduler.start()
     entry.async_on_unload(scheduler.stop)
     entry.async_on_unload(entry.add_update_listener(_reload_on_options))
+    await async_register_receipt_http(hass)
     return True
 
 
@@ -195,4 +201,11 @@ async def _reload_on_options(hass: HomeAssistant, entry: PicnicGrocyConfigEntry)
 
 async def async_unload_entry(hass: HomeAssistant, entry: PicnicGrocyConfigEntry) -> bool:
     """Unload a config entry."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unloaded and not [
+        e
+        for e in hass.config_entries.async_loaded_entries(DOMAIN)
+        if e.entry_id != entry.entry_id
+    ]:
+        async_unregister_panel(hass)
+    return unloaded

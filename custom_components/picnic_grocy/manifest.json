@@ -1,6 +1,13 @@
 {
   "domain": "picnic_grocy",
   "name": "Picnic → Grocy",
+  "after_dependencies": [
+    "ai_task",
+    "frontend",
+    "http",
+    "media_source",
+    "panel_custom"
+  ],
   "codeowners": [
     "@Pflaumeerik"
   ],
@@ -13,5 +20,5 @@
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/Pflaumeerik/picnic-grocy/issues",
   "requirements": [],
-  "version": "0.4.0"
+  "version": "0.5.0"
 }

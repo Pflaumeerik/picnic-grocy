@@ -49,6 +49,14 @@ Picnic's cart is available in Home Assistant:
 - **`picnic_grocy.lookup_barcode`** (`barcode`, `assign`): finds the Grocy product for a shop barcode (EAN). First Grocy itself, then Picnic: Picnic resolves the EAN to its article ID, which maps exactly to the Grocy product with barcode `picnic:<id>`. With `assign: true` the EAN is then saved in Grocy. If that fails, the product name from [Open Food Facts](https://world.openfoodfacts.org) is used to suggest similar Grocy products.
 - The cart sensor and `get_cart` show for every article how much is still in stock (`in_stock`, `best_before_date`) and list them under `already_at_home`. `add_to_cart` returns `in_stock` too.
 
+## Shop receipts (since 0.5.0)
+
+A sidebar panel **"Kassenbon"** (for all users, also non-admins): take a photo of a receipt from any shop, an AI Task entity (e.g. Google Gemini) reads it, you check and correct the lines (product, amount, price) and book them into Grocy – with price, purchase date and the shop as shopping location. Unknown lines can be created as new products. The AI gets your Grocy product list, so abbreviations like "BIO VOLLM 3,8%" map to your products.
+
+Needs an `ai_task` entity that supports attachments. The photo is stored in `/media/kassenbons` only until it is booked or discarded (unconfirmed photos are deleted after two days) and is sent to the AI provider for reading.
+
+Tip (Android/iOS companion app): open the panel and add it to the home screen for one-tap access.
+
 ## Options
 
 Auto import · dry run · create unknown products · match by exact name · storage location and quantity unit for new products · default due days for fresh and long-life products · keywords to skip (default: `Pfand, Tüte, Tasche`).
@@ -87,6 +95,8 @@ Lieferungen, die es beim Einrichten schon gab, werden nicht automatisch importie
 **Picnic-Warenkorb (ab 0.3.0):** Sensor „Warenkorb“ mit allen Artikeln, Knopf „Warenkorb aktualisieren“ und die Aktionen `picnic_grocy.add_to_cart`, `remove_from_cart` und `get_cart`. Beim Hinzufügen sucht die Integration das Produkt in Grocy unter den schon bei Picnic gekauften Produkten und legt genau diesen Artikel in den Warenkorb. Änderungen in der Picnic-App sieht der Sensor erst nach der nächsten Aktualisierung.
 
 **Barcodes und „schon im Haus“ (ab 0.4.0):** `picnic_grocy.lookup_barcode` ordnet einen Verpackungs-Barcode (EAN) über Picnic exakt dem Grocy-Produkt zu und speichert ihn auf Wunsch. Kennt Picnic ihn nicht, gibt es Vorschläge über Open Food Facts. Der Warenkorb zeigt bei jedem Artikel, wie viel davon noch im Haus ist.
+
+**Kassenbons (ab 0.5.0):** Seite „Kassenbon“ in der Seitenleiste, für alle Benutzer. Bon fotografieren, die KI (z. B. Gemini über AI Task) liest ihn, ihr prüft und korrigiert die Zeilen und bucht sie in Grocy ein – mit Preis, Kaufdatum und Geschäft. Das Foto liegt nur bis zum Einbuchen in `/media/kassenbons` und geht zum Auslesen an den KI-Anbieter.
 
 **Grocy-App in HA:** Adresse `http://a0d7b954-grocy`. Die App liefert ihre API nur aus, wenn in ihren Netzwerk-Einstellungen ein Port eingetragen ist (z. B. `9192`).
 
