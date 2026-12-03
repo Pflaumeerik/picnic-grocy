@@ -61,6 +61,7 @@ class PicnicGrocyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._auth_failures = 0
         self.new_deliveries_imported = 0
         self.options_at_setup = dict(entry.options)
+        self.cart: Any = None  # CartCoordinator, set in async_setup_entry
 
     @property
     def options(self) -> dict[str, Any]:
@@ -136,6 +137,10 @@ class PicnicGrocyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 except HomeAssistantError as err:
                     _LOGGER.warning("Import of delivery %s failed: %s", delivery_id, err)
                     break
+
+        if self.cart is not None:
+            # Keep the cart sensor roughly current without polling all day.
+            await self.cart.async_refresh()
 
         return {
             "last_result": self._state.get("last_result"),

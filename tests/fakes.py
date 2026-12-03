@@ -82,6 +82,17 @@ class FakeGrocy:
     async def products(self):
         return list(self.prods.values())
 
+    async def product_barcodes(self):
+        return [
+            {"product_id": pid, "barcode": code} for code, pid in self.barcodes.items()
+        ]
+
+    async def stock_overview(self):
+        totals: dict[int, float] = {}
+        for pid, fields in self.stock:
+            totals[pid] = totals.get(pid, 0) + float(fields.get("amount", 0))
+        return [{"product_id": pid, "amount": amt} for pid, amt in totals.items()]
+
     async def product_by_barcode(self, barcode):
         pid = self.barcodes.get(barcode)
         return dict(self.prods[pid]) if pid else None
@@ -106,6 +117,8 @@ class FakePicnic:
     def __init__(self, *args, **kwargs) -> None:
         self.auth_token = "token-1"
         self.deliveries = [{"delivery_id": "D1", "status": "COMPLETED"}]
+        self.cart: dict[str, tuple[str, int]] = {}  # id -> (name, count)
+        self.names = {"s100": "Milch 3,5%", "s200": "Spaghetti", "s400": "Kondensmilch"}
 
     async def get_deliveries(self, statuses=None):
         return list(self.deliveries)
@@ -115,3 +128,38 @@ class FakePicnic:
 
     async def get_user(self):
         return {"user_id": "u"}
+
+    def _cart(self):
+        return {
+            "type": "ORDER",
+            "total_price": 129 * sum(c for _, c in self.cart.values()),
+            "items": [
+                {
+                    "price": 129 * count,
+                    "items": [
+                        {
+                            "id": pid,
+                            "name": name,
+                            "decorators": [{"type": "QUANTITY", "quantity": count}],
+                        }
+                    ],
+                }
+                for pid, (name, count) in self.cart.items()
+            ],
+        }
+
+    async def get_cart(self):
+        return self._cart()
+
+    async def add_to_cart(self, product_id, count=1):
+        name, have = self.cart.get(product_id, (self.names.get(product_id, product_id), 0))
+        self.cart[product_id] = (name, have + count)
+        return self._cart()
+
+    async def remove_from_cart(self, product_id, count=1):
+        name, have = self.cart[product_id]
+        if have - count > 0:
+            self.cart[product_id] = (name, have - count)
+        else:
+            del self.cart[product_id]
+        return self._cart()

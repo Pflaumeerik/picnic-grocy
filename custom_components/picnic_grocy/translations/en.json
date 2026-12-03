@@ -94,11 +94,17 @@
     "sensor": {
       "last_import": {
         "name": "Last import"
+      },
+      "cart": {
+        "name": "Cart"
       }
     },
     "button": {
       "check_now": {
         "name": "Check deliveries now"
+      },
+      "refresh_cart": {
+        "name": "Refresh cart"
       }
     }
   },
@@ -124,6 +130,68 @@
           "description": "Also return Picnic's raw order lines (for troubleshooting)."
         }
       }
+    },
+    "add_to_cart": {
+      "name": "Add to Picnic cart",
+      "description": "Adds an article to the Picnic cart. Finds it via Grocy, among products you have bought at Picnic before.",
+      "fields": {
+        "product": {
+          "name": "Product",
+          "description": "Name or part of the name as in Grocy, e.g. Milk."
+        },
+        "picnic_id": {
+          "name": "Picnic article ID",
+          "description": "Instead of a name: the Picnic article ID (Grocy barcode picnic:…)."
+        },
+        "amount": {
+          "name": "Amount",
+          "description": "How many pieces."
+        },
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Only needed with several Picnic accounts."
+        }
+      }
+    },
+    "remove_from_cart": {
+      "name": "Remove from Picnic cart",
+      "description": "Removes an article from the Picnic cart.",
+      "fields": {
+        "product": {
+          "name": "Product",
+          "description": "Name or part of the name."
+        },
+        "picnic_id": {
+          "name": "Picnic article ID",
+          "description": "Instead of a name: the Picnic article ID."
+        },
+        "amount": {
+          "name": "Amount",
+          "description": "How many pieces. Empty = all."
+        },
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Only needed with several Picnic accounts."
+        }
+      }
+    },
+    "get_cart": {
+      "name": "Get Picnic cart",
+      "description": "Fetches the current Picnic cart and returns its articles.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Only needed with several Picnic accounts."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "product_unknown": {
+      "message": "„{product}“ has never been bought at Picnic (not in Grocy)."
+    },
+    "not_in_cart": {
+      "message": "„{product}“ is not in the Picnic cart."
     }
   }
 }

@@ -35,6 +35,15 @@ Deliveries that already existed when you set up the integration are **not** impo
 
 Returns the full result (all articles with status) as response data.
 
+## Picnic cart (since 0.3.0)
+
+Picnic's cart is available in Home Assistant:
+
+- **Sensor "Cart"**: number of articles; the articles (name, amount, price) and the total price as attributes. Refreshed at start-up, after every change made through this integration, with the daily check and with the button **"Refresh cart"** (changes made in the Picnic app show up after the next refresh).
+- **`picnic_grocy.add_to_cart`** (`product`, `amount`): finds the article in Grocy among products bought at Picnic before (barcode `picnic:<id>`) and adds exactly that article. Whole-word matches win over partial ones, then the product with the most stock. Returns the chosen product and alternatives. Unknown products raise an error. For those, use the Picnic integration's name search (`picnic.add_product`).
+- **`picnic_grocy.remove_from_cart`** (`product`, optional `amount`, default all pieces): matches Picnic's names in the cart, or the Grocy name.
+- **`picnic_grocy.get_cart`**: fetches the cart and returns it as response data.
+
 ## Options
 
 Auto import · dry run · create unknown products · match by exact name · storage location and quantity unit for new products · default due days for fresh and long-life products · keywords to skip (default: `Pfand, Tüte, Tasche`).
@@ -69,6 +78,8 @@ Lieferungen, die es beim Einrichten schon gab, werden nicht automatisch importie
 **Der Probelauf ist anfangs eingeschaltet:** Die Integration zeigt nur an, was sie einbuchen würde. Schalte ihn in den Optionen aus, wenn ein Test passt.
 
 **Installation:** HACS bzw. Marketplace → ⋮ → *Benutzerdefinierte Repositories* → `https://github.com/Pflaumeerik/picnic-grocy`, Typ *Integration* → herunterladen → HA neu starten → Integration „Picnic → Grocy“ hinzufügen. Gib Land, Picnic-Zugangsdaten, die Grocy-Adresse und einen Grocy-API-Schlüssel ein und bestätige dann den 2FA-Code.
+
+**Picnic-Warenkorb (ab 0.3.0):** Sensor „Warenkorb“ mit allen Artikeln, Knopf „Warenkorb aktualisieren“ und die Aktionen `picnic_grocy.add_to_cart`, `remove_from_cart` und `get_cart`. Beim Hinzufügen sucht die Integration das Produkt in Grocy unter den schon bei Picnic gekauften Produkten und legt genau diesen Artikel in den Warenkorb. Änderungen in der Picnic-App sieht der Sensor erst nach der nächsten Aktualisierung.
 
 **Grocy-App in HA:** Adresse `http://a0d7b954-grocy`. Die App liefert ihre API nur aus, wenn in ihren Netzwerk-Einstellungen ein Port eingetragen ist (z. B. `9192`).
 

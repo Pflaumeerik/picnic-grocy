@@ -11,6 +11,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import PicnicGrocyConfigEntry
+from .cart import CartCoordinator
 from .const import DOMAIN
 from .coordinator import PicnicGrocyCoordinator
 
@@ -22,7 +23,10 @@ async def async_setup_entry(
     entry: PicnicGrocyConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    async_add_entities([LastImportSensor(entry.runtime_data)])
+    coordinator = entry.runtime_data
+    async_add_entities(
+        [LastImportSensor(coordinator), CartSensor(coordinator.cart, coordinator)]
+    )
 
 
 class LastImportSensor(CoordinatorEntity[PicnicGrocyCoordinator], SensorEntity):
@@ -70,5 +74,41 @@ class LastImportSensor(CoordinatorEntity[PicnicGrocyCoordinator], SensorEntity):
                     if item.get(k) is not None
                 }
                 for item in items[:MAX_ITEMS_IN_ATTRIBUTES]
+            ],
+        }
+
+
+class CartSensor(CoordinatorEntity[CartCoordinator], SensorEntity):
+    """Number of articles in the Picnic cart; the articles as attributes."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "cart"
+    _attr_icon = "mdi:cart-outline"
+    _attr_native_unit_of_measurement = "Artikel"
+
+    def __init__(self, cart: CartCoordinator, main: PicnicGrocyCoordinator) -> None:
+        super().__init__(cart)
+        entry = main.config_entry
+        self._attr_unique_id = f"{entry.entry_id}_cart"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, entry.entry_id)},
+            name="Picnic → Grocy",
+            manufacturer="picnic-grocy",
+            entry_type=DeviceEntryType.SERVICE,
+        )
+
+    @property
+    def native_value(self) -> int | None:
+        data = self.coordinator.data
+        return data["total_count"] if data else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        data = self.coordinator.data or {}
+        return {
+            "total_price": data.get("total_price"),
+            "items": [
+                {k: v for k, v in item.items() if v is not None}
+                for item in data.get("items", [])[:MAX_ITEMS_IN_ATTRIBUTES]
             ],
         }

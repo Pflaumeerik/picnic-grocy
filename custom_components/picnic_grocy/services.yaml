@@ -21,3 +21,61 @@ import_delivery:
       advanced: true
       selector:
         boolean:
+
+add_to_cart:
+  fields:
+    product:
+      required: false
+      example: "Milch"
+      selector:
+        text:
+    picnic_id:
+      required: false
+      example: "s1018231"
+      advanced: true
+      selector:
+        text:
+    amount:
+      required: false
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 50
+          mode: box
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: picnic_grocy
+remove_from_cart:
+  fields:
+    product:
+      required: false
+      example: "Milch"
+      selector:
+        text:
+    picnic_id:
+      required: false
+      advanced: true
+      selector:
+        text:
+    amount:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 50
+          mode: box
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: picnic_grocy
+get_cart:
+  fields:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: picnic_grocy

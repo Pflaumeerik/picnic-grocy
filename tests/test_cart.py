@@ -1,0 +1,88 @@
+"""Picnic cart: ranking, add, remove, get and the cart sensor."""
+
+import pytest
+
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
+
+from custom_components.picnic_grocy.cart import rank
+from custom_components.picnic_grocy.const import DOMAIN
+
+from .test_init import _setup
+
+
+def test_rank_prefers_whole_word_then_stock() -> None:
+    entries = [
+        ("s1", "Dovgan Gezuckerte Kondensmilch", 0.0),
+        ("s2", "Edeka Bio Frische Weidemilch 1,5%", 2.0),
+        ("s3", "Milch 3,5%", 0.0),
+    ]
+    assert [c.picnic_id for c in rank(entries, "Milch")] == ["s3", "s2", "s1"]
+    assert [c.picnic_id for c in rank(entries[:2], "milch")] == ["s2", "s1"]
+    assert rank(entries, "Käse") == []
+
+
+async def _with_known_products(hass):
+    entry, picnic, grocy = await _setup(hass)
+    grocy.prods[2] = {"id": 2, "name": "Edeka Bio Weidemilch"}
+    grocy.prods[3] = {"id": 3, "name": "Dovgan Kondensmilch"}
+    grocy.barcodes["picnic:s100"] = 2
+    grocy.barcodes["picnic:s400"] = 3
+    grocy.stock.append((2, {"amount": 2}))
+    return entry, picnic, grocy
+
+
+async def test_add_by_name(hass: HomeAssistant) -> None:
+    entry, picnic, _ = await _with_known_products(hass)
+    result = await hass.services.async_call(
+        DOMAIN, "add_to_cart", {"product": "milch", "amount": 2}, blocking=True, return_response=True
+    )
+    assert result["picnic_id"] == "s100"
+    assert result["name"] == "Edeka Bio Weidemilch"
+    assert result["alternatives"] == ["Dovgan Kondensmilch"]
+    assert result["amount_in_cart"] == 2
+    assert picnic.cart == {"s100": ("Milch 3,5%", 2)}
+    await hass.async_block_till_done()
+    state = hass.states.get("sensor.picnic_grocy_warenkorb") or next(
+        s for s in hass.states.async_all("sensor") if s.entity_id.endswith("_cart")
+    )
+    assert state.state == "2"
+    assert state.attributes["items"][0]["name"] == "Milch 3,5%"
+
+
+async def test_add_unknown_product(hass: HomeAssistant) -> None:
+    await _with_known_products(hass)
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN, "add_to_cart", {"product": "Käse"}, blocking=True, return_response=True
+        )
+
+
+async def test_remove_by_cart_or_grocy_name(hass: HomeAssistant) -> None:
+    _, picnic, _ = await _with_known_products(hass)
+    picnic.cart = {"s100": ("Milch 3,5%", 3), "s200": ("Spaghetti", 1)}
+    result = await hass.services.async_call(
+        DOMAIN, "remove_from_cart", {"product": "Milch", "amount": 1}, blocking=True, return_response=True
+    )
+    assert result["removed"] == 1 and result["remaining"] == 2
+    # Grocy name, not Picnic's: still found; no amount = all pieces.
+    result = await hass.services.async_call(
+        DOMAIN, "remove_from_cart", {"product": "Weidemilch"}, blocking=True, return_response=True
+    )
+    assert result["removed"] == 2
+    assert picnic.cart == {"s200": ("Spaghetti", 1)}
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN, "remove_from_cart", {"product": "Eier"}, blocking=True, return_response=True
+        )
+
+
+async def test_get_cart(hass: HomeAssistant) -> None:
+    _, picnic, _ = await _with_known_products(hass)
+    picnic.cart = {"s200": ("Spaghetti", 2)}
+    result = await hass.services.async_call(
+        DOMAIN, "get_cart", {}, blocking=True, return_response=True
+    )
+    assert result["total_count"] == 2
+    assert result["total_price"] == 2.58
+    assert result["items"][0]["price"] == 2.58

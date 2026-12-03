@@ -94,11 +94,17 @@
     "sensor": {
       "last_import": {
         "name": "Letzter Import"
+      },
+      "cart": {
+        "name": "Warenkorb"
       }
     },
     "button": {
       "check_now": {
         "name": "Lieferungen jetzt prüfen"
+      },
+      "refresh_cart": {
+        "name": "Warenkorb aktualisieren"
       }
     }
   },
@@ -124,6 +130,68 @@
           "description": "Zusätzlich die Original-Bestellzeilen von Picnic zurückgeben (zur Fehlersuche)."
         }
       }
+    },
+    "add_to_cart": {
+      "name": "In den Picnic-Warenkorb",
+      "description": "Legt einen Artikel in den Picnic-Warenkorb. Gefunden wird er über Grocy, unter den Produkten, die ihr schon bei Picnic gekauft habt.",
+      "fields": {
+        "product": {
+          "name": "Produkt",
+          "description": "Name oder Namensteil wie in Grocy, z. B. Milch."
+        },
+        "picnic_id": {
+          "name": "Picnic-Artikelnummer",
+          "description": "Statt eines Namens: die Picnic-Artikelnummer (Grocy-Barcode picnic:…)."
+        },
+        "amount": {
+          "name": "Menge",
+          "description": "Wie viele Stück."
+        },
+        "config_entry_id": {
+          "name": "Konto",
+          "description": "Nur bei mehreren Picnic-Konten nötig."
+        }
+      }
+    },
+    "remove_from_cart": {
+      "name": "Aus dem Picnic-Warenkorb nehmen",
+      "description": "Nimmt einen Artikel aus dem Picnic-Warenkorb.",
+      "fields": {
+        "product": {
+          "name": "Produkt",
+          "description": "Name oder Namensteil."
+        },
+        "picnic_id": {
+          "name": "Picnic-Artikelnummer",
+          "description": "Statt eines Namens: die Picnic-Artikelnummer."
+        },
+        "amount": {
+          "name": "Menge",
+          "description": "Wie viele Stück. Leer = alle."
+        },
+        "config_entry_id": {
+          "name": "Konto",
+          "description": "Nur bei mehreren Picnic-Konten nötig."
+        }
+      }
+    },
+    "get_cart": {
+      "name": "Picnic-Warenkorb abrufen",
+      "description": "Holt den aktuellen Picnic-Warenkorb und gibt die Artikel zurück.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Konto",
+          "description": "Nur bei mehreren Picnic-Konten nötig."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "product_unknown": {
+      "message": "„{product}“ wurde noch nie bei Picnic gekauft (nicht in Grocy)."
+    },
+    "not_in_cart": {
+      "message": "„{product}“ ist nicht im Picnic-Warenkorb."
     }
   }
 }

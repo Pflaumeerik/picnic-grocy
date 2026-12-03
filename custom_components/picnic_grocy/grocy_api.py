@@ -78,6 +78,13 @@ class GrocyClient:
     async def products(self) -> list[dict[str, Any]]:
         return await self._request("GET", "/objects/products") or []
 
+    async def product_barcodes(self) -> list[dict[str, Any]]:
+        return await self._request("GET", "/objects/product_barcodes") or []
+
+    async def stock_overview(self) -> list[dict[str, Any]]:
+        """Products currently in stock with their amount."""
+        return await self._request("GET", "/stock") or []
+
     async def product_by_barcode(self, barcode: str) -> dict[str, Any] | None:
         """Product details for a barcode, or None if unknown."""
         data = await self._request(

@@ -2,6 +2,15 @@
   "services": {
     "import_delivery": {
       "service": "mdi:cart-arrow-down"
+    },
+    "add_to_cart": {
+      "service": "mdi:cart-plus"
+    },
+    "remove_from_cart": {
+      "service": "mdi:cart-minus"
+    },
+    "get_cart": {
+      "service": "mdi:cart-outline"
     }
   }
 }

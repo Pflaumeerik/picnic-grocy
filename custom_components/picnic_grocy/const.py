@@ -74,4 +74,11 @@ ATTR_DRY_RUN: Final = "dry_run"
 ATTR_DEBUG: Final = "debug"
 ATTR_CONFIG_ENTRY_ID: Final = "config_entry_id"
 
+SERVICE_ADD_TO_CART: Final = "add_to_cart"
+SERVICE_REMOVE_FROM_CART: Final = "remove_from_cart"
+SERVICE_GET_CART: Final = "get_cart"
+ATTR_PRODUCT: Final = "product"
+ATTR_PICNIC_ID: Final = "picnic_id"
+ATTR_AMOUNT: Final = "amount"
+
 STORAGE_VERSION: Final = 1

@@ -177,6 +177,27 @@ class PicnicClient:
         """Full delivery with orders → lines → articles."""
         return await self._request("GET", f"/deliveries/{delivery_id}")
 
+    # --- cart ----------------------------------------------------------------
+
+    async def get_cart(self) -> dict[str, Any]:
+        """Current shopping cart (an order with lines → articles)."""
+        data = await self._request("GET", "/cart")
+        return data if isinstance(data, dict) else {}
+
+    async def add_to_cart(self, product_id: str, count: int = 1) -> dict[str, Any]:
+        """Add an article; Picnic answers with the updated cart."""
+        data = await self._request(
+            "POST", "/cart/add_product", {"product_id": product_id, "count": count}
+        )
+        return data if isinstance(data, dict) else {}
+
+    async def remove_from_cart(self, product_id: str, count: int = 1) -> dict[str, Any]:
+        """Remove pieces of an article; Picnic answers with the updated cart."""
+        data = await self._request(
+            "POST", "/cart/remove_product", {"product_id": product_id, "count": count}
+        )
+        return data if isinstance(data, dict) else {}
+
 
 def _line_total(line: dict[str, Any]) -> int | None:
     """Price actually paid for a line: promotion price if present, else line price."""
@@ -237,6 +258,30 @@ def parse_articles(delivery: dict[str, Any]) -> list[PicnicArticle]:
                     raw_lines=[_slim(line)],
                 )
     return list(merged.values())
+
+
+def parse_cart(cart: dict[str, Any]) -> dict[str, Any]:
+    """Cart as plain data: articles with amount and price, plus totals."""
+    articles = parse_articles({"orders": [cart]}) if cart else []
+    items = [
+        {
+            "picnic_id": a.article_id,
+            "name": a.name,
+            "unit_quantity": a.unit_quantity,
+            "amount": a.amount,
+            "price": round(a.line_price_cents / 100, 2)
+            if a.line_price_cents is not None
+            and 0 < a.line_price_cents / 100 <= MAX_PLAUSIBLE_PRICE * max(a.amount, 1)
+            else None,
+        }
+        for a in articles
+    ]
+    total = cart.get("total_price") if cart else None
+    return {
+        "items": items,
+        "total_count": sum(i["amount"] for i in items),
+        "total_price": round(total / 100, 2) if isinstance(total, (int, float)) else None,
+    }
 
 
 def _slim(line: dict[str, Any]) -> dict[str, Any]:

@@ -18,7 +18,8 @@ async def async_setup_entry(
     entry: PicnicGrocyConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    async_add_entities([CheckNowButton(entry.runtime_data)])
+    coordinator = entry.runtime_data
+    async_add_entities([CheckNowButton(coordinator), RefreshCartButton(coordinator)])
 
 
 class CheckNowButton(CoordinatorEntity[PicnicGrocyCoordinator], ButtonEntity):
@@ -45,3 +46,17 @@ class CheckNowButton(CoordinatorEntity[PicnicGrocyCoordinator], ButtonEntity):
 
     async def async_press(self) -> None:
         await self.coordinator.async_refresh()
+
+
+class RefreshCartButton(CheckNowButton):
+    """Fetch the Picnic cart now (e.g. after changes in the Picnic app)."""
+
+    _attr_translation_key = "refresh_cart"
+
+    def __init__(self, coordinator: PicnicGrocyCoordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.config_entry.entry_id}_refresh_cart"
+        self._attr_icon = "mdi:cart-sync"
+
+    async def async_press(self) -> None:
+        await self.coordinator.cart.async_refresh()

@@ -17,17 +17,24 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 
+from .cart import CartCoordinator
 from .const import (
+    ATTR_AMOUNT,
     ATTR_CONFIG_ENTRY_ID,
     ATTR_DEBUG,
     ATTR_DELIVERY_ID,
     ATTR_DRY_RUN,
+    ATTR_PICNIC_ID,
+    ATTR_PRODUCT,
     CONF_AUTH_TOKEN,
     CONF_COUNTRY,
     CONF_GROCY_API_KEY,
     CONF_GROCY_URL,
     DOMAIN,
+    SERVICE_ADD_TO_CART,
+    SERVICE_GET_CART,
     SERVICE_IMPORT_DELIVERY,
+    SERVICE_REMOVE_FROM_CART,
 )
 from .coordinator import PicnicGrocyCoordinator
 from .grocy_api import GrocyClient
@@ -48,21 +55,51 @@ SERVICE_SCHEMA = vol.Schema(
     }
 )
 
+CART_ADD_SCHEMA = vol.All(
+    vol.Schema(
+        {
+            vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+            vol.Optional(ATTR_PRODUCT): cv.string,
+            vol.Optional(ATTR_PICNIC_ID): cv.string,
+            vol.Optional(ATTR_AMOUNT, default=1): vol.All(
+                vol.Coerce(int), vol.Range(min=1, max=50)
+            ),
+        }
+    ),
+    cv.has_at_least_one_key(ATTR_PRODUCT, ATTR_PICNIC_ID),
+)
+CART_REMOVE_SCHEMA = vol.All(
+    vol.Schema(
+        {
+            vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+            vol.Optional(ATTR_PRODUCT): cv.string,
+            vol.Optional(ATTR_PICNIC_ID): cv.string,
+            vol.Optional(ATTR_AMOUNT): vol.All(vol.Coerce(int), vol.Range(min=1, max=50)),
+        }
+    ),
+    cv.has_at_least_one_key(ATTR_PRODUCT, ATTR_PICNIC_ID),
+)
+CART_GET_SCHEMA = vol.Schema({vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string})
+
+
+def _coordinator(hass: HomeAssistant, call: ServiceCall) -> PicnicGrocyCoordinator:
+    entries = [
+        e
+        for e in hass.config_entries.async_entries(DOMAIN)
+        if e.state is ConfigEntryState.LOADED
+    ]
+    if entry_id := call.data.get(ATTR_CONFIG_ENTRY_ID):
+        entries = [e for e in entries if e.entry_id == entry_id]
+    if not entries:
+        raise ServiceValidationError("No loaded Picnic → Grocy entry found")
+    return entries[0].runtime_data
+
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Register the import action."""
+    """Register the actions."""
 
     async def _import(call: ServiceCall) -> ServiceResponse:
-        entries = [
-            e
-            for e in hass.config_entries.async_entries(DOMAIN)
-            if e.state is ConfigEntryState.LOADED
-        ]
-        if entry_id := call.data.get(ATTR_CONFIG_ENTRY_ID):
-            entries = [e for e in entries if e.entry_id == entry_id]
-        if not entries:
-            raise ServiceValidationError("No loaded Picnic → Grocy entry found")
-        coordinator: PicnicGrocyCoordinator = entries[0].runtime_data
+        coordinator = _coordinator(hass, call)
         result = await coordinator.async_import(
             call.data.get(ATTR_DELIVERY_ID) or None,
             dry_run=call.data[ATTR_DRY_RUN],
@@ -81,6 +118,28 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         schema=SERVICE_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
     )
+
+    async def _add(call: ServiceCall) -> ServiceResponse:
+        return await _coordinator(hass, call).cart.async_add(
+            call.data.get(ATTR_PRODUCT), call.data.get(ATTR_PICNIC_ID), call.data[ATTR_AMOUNT]
+        )
+
+    async def _remove(call: ServiceCall) -> ServiceResponse:
+        return await _coordinator(hass, call).cart.async_remove(
+            call.data.get(ATTR_PRODUCT), call.data.get(ATTR_PICNIC_ID), call.data.get(ATTR_AMOUNT)
+        )
+
+    async def _get(call: ServiceCall) -> ServiceResponse:
+        return await _coordinator(hass, call).cart.async_get()
+
+    for name, handler, schema, response in (
+        (SERVICE_ADD_TO_CART, _add, CART_ADD_SCHEMA, SupportsResponse.OPTIONAL),
+        (SERVICE_REMOVE_FROM_CART, _remove, CART_REMOVE_SCHEMA, SupportsResponse.OPTIONAL),
+        (SERVICE_GET_CART, _get, CART_GET_SCHEMA, SupportsResponse.ONLY),
+    ):
+        hass.services.async_register(
+            DOMAIN, name, handler, schema=schema, supports_response=response
+        )
     return True
 
 
@@ -96,6 +155,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: PicnicGrocyConfigEntry) 
     coordinator = PicnicGrocyCoordinator(hass, entry, picnic, grocy)
     await coordinator.async_load()
     await coordinator.async_config_entry_first_refresh()
+    coordinator.cart = CartCoordinator(
+        hass, entry, picnic, grocy, coordinator._persist_token
+    )
+    # The cart is a nice-to-have: a failing first fetch must not block setup.
+    await coordinator.cart.async_refresh()
     entry.runtime_data = coordinator
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
