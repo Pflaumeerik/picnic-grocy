@@ -11,13 +11,48 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .const import BARCODE_PREFIX, DOMAIN
 from .grocy_api import GrocyClient, GrocyError
+from .off_api import product_name as off_product_name
 from .picnic_api import PicnicAuthError, PicnicClient, PicnicError, parse_cart
 
 _LOGGER = logging.getLogger(__name__)
+
+
+_STOPWORDS = {"bio", "edeka", "herzstücke", "gut&günstig", "g&g", "der", "die", "das", "mit", "und", "in"}
+
+
+def _tokens(text: str) -> set[str]:
+    return {
+        t
+        for t in re.findall(r"[a-zäöüß0-9]+", text.lower())
+        if len(t) > 1 and t not in _STOPWORDS
+    }
+
+
+def similar(names: list[str], reference: str, limit: int = 5) -> list[str]:
+    """Grocy names most similar to a product name from Open Food Facts."""
+    ref = _tokens(reference)
+    if not ref:
+        return []
+    scored = []
+    for name in names:
+        tok = _tokens(name)
+        if not tok:
+            continue
+        # Words in common; partial words count half (Weidemilch ~ Milch).
+        hits = sum(
+            1.0 if t in tok else 0.5 if any(t in o or o in t for o in tok if len(o) > 3) else 0.0
+            for t in ref
+        )
+        score = hits / len(ref)
+        if score >= 0.34:
+            scored.append((score, -len(name), name))
+    scored.sort(reverse=True)
+    return [n for _, _, n in scored[:limit]]
 
 
 @dataclass
@@ -95,13 +130,59 @@ class CartCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             cart = await self._call(self.picnic.get_cart)
         except HomeAssistantError as err:
             raise UpdateFailed(str(err)) from err
-        return parse_cart(cart)
+        return await self._with_stock(parse_cart(cart))
 
-    def _apply(self, cart: dict[str, Any]) -> dict[str, Any]:
+    async def _apply(self, cart: dict[str, Any]) -> dict[str, Any]:
         """Use the cart Picnic returned after a change."""
-        data = parse_cart(cart)
+        data = await self._with_stock(parse_cart(cart))
         self.async_set_updated_data(data)
         return data
+
+    async def _with_stock(self, data: dict[str, Any]) -> dict[str, Any]:
+        """Add what is still at home (Grocy) to every cart article."""
+        try:
+            stock = await self._stock_by_picnic_id()
+        except HomeAssistantError as err:
+            _LOGGER.debug("No Grocy stock for the cart: %s", err)
+            return data
+        for item in data["items"]:
+            info = stock.get(item["picnic_id"])
+            item["in_stock"] = info["amount"] if info else 0
+            if info and info.get("best_before_date"):
+                item["best_before_date"] = info["best_before_date"]
+        data["already_at_home"] = [
+            {k: i.get(k) for k in ("name", "amount", "in_stock", "best_before_date")}
+            for i in data["items"]
+            if i.get("in_stock", 0) > 0
+        ]
+        return data
+
+    async def _stock_by_picnic_id(self) -> dict[str, dict[str, Any]]:
+        """{picnic_id: {amount, best_before_date, name}} for products in stock."""
+        try:
+            barcodes = await self.grocy.product_barcodes()
+            stock = await self.grocy.stock_overview()
+        except GrocyError as err:
+            raise HomeAssistantError(f"Grocy: {err}") from err
+        by_product = {
+            int(s["product_id"]): {
+                "amount": float(s.get("amount") or 0),
+                "best_before_date": (str(s.get("best_before_date") or "")[:10] or None),
+                "name": (s.get("product") or {}).get("name"),
+            }
+            for s in stock
+            if float(s.get("amount") or 0) > 0
+        }
+        result = {}
+        for bc in barcodes:
+            code = str(bc.get("barcode") or "")
+            pid = int(bc.get("product_id") or 0)
+            if code.startswith(BARCODE_PREFIX) and pid in by_product:
+                info = dict(by_product[pid])
+                if (info["best_before_date"] or "") >= "2999":
+                    info["best_before_date"] = None
+                result[code[len(BARCODE_PREFIX):]] = info
+        return result
 
     # --- finding articles ----------------------------------------------------
 
@@ -145,7 +226,7 @@ class CartCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             best = ranked[0]
             picnic_id, name = best.picnic_id, best.name
             alternatives = [c.name for c in ranked[1:4] if c.name != name]
-        cart = self._apply(await self._call(self.picnic.add_to_cart, picnic_id, amount))
+        cart = await self._apply(await self._call(self.picnic.add_to_cart, picnic_id, amount))
         in_cart = next((i for i in cart["items"] if i["picnic_id"] == picnic_id), None)
         return {
             "picnic_id": picnic_id,
@@ -153,6 +234,8 @@ class CartCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "picnic_name": (in_cart or {}).get("name"),
             "amount": amount,
             "amount_in_cart": (in_cart or {}).get("amount", 0),
+            "in_stock": (in_cart or {}).get("in_stock"),
+            "best_before_date": (in_cart or {}).get("best_before_date"),
             "alternatives": alternatives,
             "cart_total_count": cart["total_count"],
             "cart_total_price": cart["total_price"],
@@ -185,7 +268,7 @@ class CartCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 translation_placeholders={"product": product or picnic_id or ""},
             )
         count = min(amount or item["amount"], item["amount"])
-        cart = self._apply(
+        cart = await self._apply(
             await self._call(self.picnic.remove_from_cart, item["picnic_id"], count)
         )
         return {
@@ -200,4 +283,75 @@ class CartCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_get(self) -> dict[str, Any]:
         """Fresh cart from Picnic."""
         cart = await self._call(self.picnic.get_cart)
-        return self._apply(cart)
+        return await self._apply(cart)
+
+    # --- barcodes ------------------------------------------------------------
+
+    async def async_lookup_barcode(self, barcode: str, assign: bool) -> dict[str, Any]:
+        """Find the Grocy product for a shop barcode (EAN).
+
+        1. Grocy already knows the barcode.
+        2. Picnic knows the EAN → article ID → Grocy product with barcode picnic:<id>
+           (exact; with assign=True the EAN is saved in Grocy for next time).
+        3. Otherwise: name from Open Food Facts and similar Grocy products as suggestions.
+        """
+        barcode = barcode.strip()
+        result: dict[str, Any] = {
+            "barcode": barcode,
+            "source": None,
+            "product_id": None,
+            "product_name": None,
+            "in_stock": 0,
+            "picnic_id": None,
+            "assigned": False,
+            "off_name": None,
+            "suggestions": [],
+        }
+        try:
+            known = await self.grocy.product_by_barcode(barcode)
+            products = await self.grocy.products()
+            barcodes = await self.grocy.product_barcodes()
+            stock = await self.grocy.stock_overview()
+        except GrocyError as err:
+            raise HomeAssistantError(f"Grocy: {err}") from err
+        amounts = {int(s["product_id"]): float(s.get("amount") or 0) for s in stock}
+        names = {int(p["id"]): p.get("name") or "" for p in products}
+
+        def found(pid: int, source: str) -> dict[str, Any]:
+            result.update(
+                source=source,
+                product_id=pid,
+                product_name=names.get(pid),
+                in_stock=amounts.get(pid, 0.0),
+            )
+            return result
+
+        if known:
+            return found(int(known["id"]), "grocy")
+
+        try:
+            picnic_id = await self.picnic.article_id_by_gtin(barcode)
+        except PicnicError as err:
+            _LOGGER.debug("Picnic GTIN lookup failed: %s", err)
+            picnic_id = None
+        result["picnic_id"] = picnic_id
+        if picnic_id:
+            code = f"{BARCODE_PREFIX}{picnic_id}"
+            pid = next(
+                (int(b["product_id"]) for b in barcodes if str(b.get("barcode")) == code),
+                None,
+            )
+            if pid:
+                if assign:
+                    try:
+                        await self.grocy.add_barcode(pid, barcode, "EAN über Picnic zugeordnet")
+                        result["assigned"] = True
+                    except GrocyError as err:
+                        _LOGGER.warning("Could not save barcode %s: %s", barcode, err)
+                return found(pid, "picnic")
+
+        off = await off_product_name(async_get_clientsession(self.hass), barcode)
+        result["off_name"] = off
+        if off:
+            result["suggestions"] = similar(list(names.values()), off)
+        return result

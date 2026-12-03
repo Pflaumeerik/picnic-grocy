@@ -119,6 +119,7 @@ class FakePicnic:
         self.deliveries = [{"delivery_id": "D1", "status": "COMPLETED"}]
         self.cart: dict[str, tuple[str, int]] = {}  # id -> (name, count)
         self.names = {"s100": "Milch 3,5%", "s200": "Spaghetti", "s400": "Kondensmilch"}
+        self.gtins = {"4000000000100": "s100", "4000000000999": "s999"}
 
     async def get_deliveries(self, statuses=None):
         return list(self.deliveries)
@@ -163,3 +164,6 @@ class FakePicnic:
         else:
             del self.cart[product_id]
         return self._cart()
+
+    async def article_id_by_gtin(self, gtin):
+        return self.gtins.get(gtin)

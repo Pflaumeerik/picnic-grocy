@@ -80,5 +80,8 @@ SERVICE_GET_CART: Final = "get_cart"
 ATTR_PRODUCT: Final = "product"
 ATTR_PICNIC_ID: Final = "picnic_id"
 ATTR_AMOUNT: Final = "amount"
+SERVICE_LOOKUP_BARCODE: Final = "lookup_barcode"
+ATTR_BARCODE: Final = "barcode"
+ATTR_ASSIGN: Final = "assign"
 
 STORAGE_VERSION: Final = 1

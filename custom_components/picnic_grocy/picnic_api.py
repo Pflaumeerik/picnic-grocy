@@ -13,6 +13,7 @@ from hashlib import md5
 from typing import Any
 
 import aiohttp
+from yarl import URL
 
 BASE_URL = "https://storefront-prod.{country}.picnicinternational.com/api/15"
 AUTH_HEADER = "x-picnic-auth"
@@ -76,7 +77,8 @@ class PicnicClient:
         auth_token: str | None = None,
     ) -> None:
         self._session = session
-        self._base = BASE_URL.format(country=country.lower())
+        self._country = country.lower()
+        self._base = BASE_URL.format(country=self._country)
         self.auth_token = auth_token
 
     # --- low level ---------------------------------------------------------
@@ -176,6 +178,31 @@ class PicnicClient:
     async def get_delivery(self, delivery_id: str) -> dict[str, Any]:
         """Full delivery with orders → lines → articles."""
         return await self._request("GET", f"/deliveries/{delivery_id}")
+
+    async def article_id_by_gtin(self, gtin: str, max_redirects: int = 6) -> str | None:
+        """Picnic article ID for a barcode (EAN/GTIN), or None if Picnic doesn't know it.
+
+        Picnic's QR links (picnic.app/<country>/qr/gtin/<ean>) redirect to the
+        article page; its ID sits in the redirect target after ';id='.
+        """
+        url = f"https://picnic.app/{self._country}/qr/gtin/{gtin.strip()}"
+        try:
+            for _ in range(max_redirects):
+                if ";id=" in url:
+                    return url.split(";id=", 1)[1].split(";", 1)[0].split("?", 1)[0] or None
+                async with self._session.get(
+                    url,
+                    headers={"User-Agent": _HEADERS["User-Agent"]},
+                    allow_redirects=False,
+                    timeout=_TIMEOUT,
+                ) as resp:
+                    location = resp.headers.get("Location")
+                if not location or "storefront" in location:
+                    return None
+                url = str(resp.url.join(URL(location)))
+        except aiohttp.ClientError as err:
+            raise PicnicError(f"Connection error: {err}") from err
+        return None
 
     # --- cart ----------------------------------------------------------------
 

@@ -20,6 +20,8 @@ from homeassistant.helpers.typing import ConfigType
 from .cart import CartCoordinator
 from .const import (
     ATTR_AMOUNT,
+    ATTR_ASSIGN,
+    ATTR_BARCODE,
     ATTR_CONFIG_ENTRY_ID,
     ATTR_DEBUG,
     ATTR_DELIVERY_ID,
@@ -34,6 +36,7 @@ from .const import (
     SERVICE_ADD_TO_CART,
     SERVICE_GET_CART,
     SERVICE_IMPORT_DELIVERY,
+    SERVICE_LOOKUP_BARCODE,
     SERVICE_REMOVE_FROM_CART,
 )
 from .coordinator import PicnicGrocyCoordinator
@@ -80,6 +83,13 @@ CART_REMOVE_SCHEMA = vol.All(
     cv.has_at_least_one_key(ATTR_PRODUCT, ATTR_PICNIC_ID),
 )
 CART_GET_SCHEMA = vol.Schema({vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string})
+LOOKUP_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+        vol.Required(ATTR_BARCODE): cv.string,
+        vol.Optional(ATTR_ASSIGN, default=False): cv.boolean,
+    }
+)
 
 
 def _coordinator(hass: HomeAssistant, call: ServiceCall) -> PicnicGrocyCoordinator:
@@ -132,10 +142,16 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async def _get(call: ServiceCall) -> ServiceResponse:
         return await _coordinator(hass, call).cart.async_get()
 
+    async def _lookup(call: ServiceCall) -> ServiceResponse:
+        return await _coordinator(hass, call).cart.async_lookup_barcode(
+            call.data[ATTR_BARCODE], call.data[ATTR_ASSIGN]
+        )
+
     for name, handler, schema, response in (
         (SERVICE_ADD_TO_CART, _add, CART_ADD_SCHEMA, SupportsResponse.OPTIONAL),
         (SERVICE_REMOVE_FROM_CART, _remove, CART_REMOVE_SCHEMA, SupportsResponse.OPTIONAL),
         (SERVICE_GET_CART, _get, CART_GET_SCHEMA, SupportsResponse.ONLY),
+        (SERVICE_LOOKUP_BARCODE, _lookup, LOOKUP_SCHEMA, SupportsResponse.ONLY),
     ):
         hass.services.async_register(
             DOMAIN, name, handler, schema=schema, supports_response=response

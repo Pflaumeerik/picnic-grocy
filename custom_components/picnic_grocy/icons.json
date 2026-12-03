@@ -11,6 +11,9 @@
     },
     "get_cart": {
       "service": "mdi:cart-outline"
+    },
+    "lookup_barcode": {
+      "service": "mdi:barcode-scan"
     }
   }
 }

@@ -184,6 +184,24 @@
           "description": "Nur bei mehreren Picnic-Konten nötig."
         }
       }
+    },
+    "lookup_barcode": {
+      "name": "Barcode nachschlagen",
+      "description": "Findet das Grocy-Produkt zu einem Barcode (EAN): erst in Grocy, dann über Picnic (exakt), sonst Vorschläge über Open Food Facts.",
+      "fields": {
+        "barcode": {
+          "name": "Barcode",
+          "description": "EAN von der Verpackung."
+        },
+        "assign": {
+          "name": "In Grocy speichern",
+          "description": "Erkennt Picnic das Produkt, den Barcode in Grocy speichern."
+        },
+        "config_entry_id": {
+          "name": "Konto",
+          "description": "Nur bei mehreren Picnic-Konten nötig."
+        }
+      }
     }
   },
   "exceptions": {

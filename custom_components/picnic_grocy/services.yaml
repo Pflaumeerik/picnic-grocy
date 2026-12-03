@@ -79,3 +79,20 @@ get_cart:
       selector:
         config_entry:
           integration: picnic_grocy
+lookup_barcode:
+  fields:
+    barcode:
+      required: true
+      example: "4311501734414"
+      selector:
+        text:
+    assign:
+      required: false
+      default: false
+      selector:
+        boolean:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: picnic_grocy

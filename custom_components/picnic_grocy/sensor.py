@@ -107,6 +107,7 @@ class CartSensor(CoordinatorEntity[CartCoordinator], SensorEntity):
         data = self.coordinator.data or {}
         return {
             "total_price": data.get("total_price"),
+            "already_at_home": data.get("already_at_home", []),
             "items": [
                 {k: v for k, v in item.items() if v is not None}
                 for item in data.get("items", [])[:MAX_ITEMS_IN_ATTRIBUTES]

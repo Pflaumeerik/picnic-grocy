@@ -86,3 +86,79 @@ async def test_get_cart(hass: HomeAssistant) -> None:
     assert result["total_count"] == 2
     assert result["total_price"] == 2.58
     assert result["items"][0]["price"] == 2.58
+
+
+def test_similar_names() -> None:
+    from custom_components.picnic_grocy.cart import similar
+
+    names = ["Edeka Bio Bio Frische Weidemilch 1,5%", "Barilla Spaghettoni", "Dovgan Kondensmilch"]
+    assert similar(names, "Edeka Bio Frische Weide-Milch")[0] == names[0]
+    assert similar(names, "Spaghettoni n.5 Barilla") == ["Barilla Spaghettoni"]
+    assert similar(names, "Zahnpasta") == []
+
+
+async def test_cart_shows_what_is_at_home(hass: HomeAssistant) -> None:
+    _, picnic, grocy = await _with_known_products(hass)
+    grocy.stock.append((2, {"amount": 1}))
+    result = await hass.services.async_call(
+        DOMAIN, "add_to_cart", {"product": "Weidemilch"}, blocking=True, return_response=True
+    )
+    assert result["in_stock"] == 3
+    cart = await hass.services.async_call(DOMAIN, "get_cart", {}, blocking=True, return_response=True)
+    assert cart["already_at_home"] == [
+        {"name": "Milch 3,5%", "amount": 1, "in_stock": 3.0, "best_before_date": None}
+    ]
+
+
+async def test_lookup_barcode_via_picnic_and_assign(hass: HomeAssistant) -> None:
+    _, _, grocy = await _with_known_products(hass)
+    result = await hass.services.async_call(
+        DOMAIN, "lookup_barcode", {"barcode": "4000000000100", "assign": True},
+        blocking=True, return_response=True,
+    )
+    assert result["source"] == "picnic"
+    assert result["product_name"] == "Edeka Bio Weidemilch"
+    assert result["assigned"] is True
+    assert grocy.barcodes["4000000000100"] == 2
+    # Next time Grocy knows it directly.
+    result = await hass.services.async_call(
+        DOMAIN, "lookup_barcode", {"barcode": "4000000000100"}, blocking=True, return_response=True
+    )
+    assert result["source"] == "grocy"
+
+
+async def test_lookup_barcode_suggestions(hass: HomeAssistant) -> None:
+    from unittest.mock import patch
+
+    await _with_known_products(hass)
+    with patch(
+        "custom_components.picnic_grocy.cart.off_product_name",
+        return_value="Dovgan Gezuckerte Kondensmilch",
+    ):
+        result = await hass.services.async_call(
+            DOMAIN, "lookup_barcode", {"barcode": "4000000000999", "assign": True},
+            blocking=True, return_response=True,
+        )
+    # Picnic knows the EAN, but the article was never bought → no product, suggestions.
+    assert result["source"] is None and result["picnic_id"] == "s999"
+    assert result["suggestions"][0] == "Dovgan Kondensmilch"
+
+
+async def test_gtin_redirects(hass: HomeAssistant, aioclient_mock) -> None:
+    from custom_components.picnic_grocy.picnic_api import PicnicClient
+
+    aioclient_mock.get(
+        "https://picnic.app/de/qr/gtin/123",
+        status=302,
+        headers={"Location": "https://picnic.app/de/link/product;id=s1120037"},
+    )
+    aioclient_mock.get(
+        "https://picnic.app/de/qr/gtin/999",
+        status=302,
+        headers={"Location": "http://picnic.app/de/link/store/storefront"},
+    )
+    session = aioclient_mock.create_session(hass.loop)
+    client = PicnicClient(session, "DE")
+    assert await client.article_id_by_gtin("123") == "s1120037"
+    assert await client.article_id_by_gtin("999") is None
+    await session.close()

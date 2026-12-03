@@ -184,6 +184,24 @@
           "description": "Only needed with several Picnic accounts."
         }
       }
+    },
+    "lookup_barcode": {
+      "name": "Look up barcode",
+      "description": "Finds the Grocy product for a shop barcode (EAN): via Grocy, then via Picnic (exact), else suggestions from Open Food Facts.",
+      "fields": {
+        "barcode": {
+          "name": "Barcode",
+          "description": "EAN from the package."
+        },
+        "assign": {
+          "name": "Save in Grocy",
+          "description": "If Picnic identifies the product, save the barcode in Grocy."
+        },
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Only needed with several Picnic accounts."
+        }
+      }
     }
   },
   "exceptions": {

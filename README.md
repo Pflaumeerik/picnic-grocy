@@ -44,6 +44,11 @@ Picnic's cart is available in Home Assistant:
 - **`picnic_grocy.remove_from_cart`** (`product`, optional `amount`, default all pieces): matches Picnic's names in the cart, or the Grocy name.
 - **`picnic_grocy.get_cart`**: fetches the cart and returns it as response data.
 
+## Barcodes and "already at home" (since 0.4.0)
+
+- **`picnic_grocy.lookup_barcode`** (`barcode`, `assign`): finds the Grocy product for a shop barcode (EAN). First Grocy itself, then Picnic: Picnic resolves the EAN to its article ID, which maps exactly to the Grocy product with barcode `picnic:<id>`. With `assign: true` the EAN is then saved in Grocy. If that fails, the product name from [Open Food Facts](https://world.openfoodfacts.org) is used to suggest similar Grocy products.
+- The cart sensor and `get_cart` show for every article how much is still in stock (`in_stock`, `best_before_date`) and list them under `already_at_home`. `add_to_cart` returns `in_stock` too.
+
 ## Options
 
 Auto import · dry run · create unknown products · match by exact name · storage location and quantity unit for new products · default due days for fresh and long-life products · keywords to skip (default: `Pfand, Tüte, Tasche`).
@@ -80,6 +85,8 @@ Lieferungen, die es beim Einrichten schon gab, werden nicht automatisch importie
 **Installation:** HACS bzw. Marketplace → ⋮ → *Benutzerdefinierte Repositories* → `https://github.com/Pflaumeerik/picnic-grocy`, Typ *Integration* → herunterladen → HA neu starten → Integration „Picnic → Grocy“ hinzufügen. Gib Land, Picnic-Zugangsdaten, die Grocy-Adresse und einen Grocy-API-Schlüssel ein und bestätige dann den 2FA-Code.
 
 **Picnic-Warenkorb (ab 0.3.0):** Sensor „Warenkorb“ mit allen Artikeln, Knopf „Warenkorb aktualisieren“ und die Aktionen `picnic_grocy.add_to_cart`, `remove_from_cart` und `get_cart`. Beim Hinzufügen sucht die Integration das Produkt in Grocy unter den schon bei Picnic gekauften Produkten und legt genau diesen Artikel in den Warenkorb. Änderungen in der Picnic-App sieht der Sensor erst nach der nächsten Aktualisierung.
+
+**Barcodes und „schon im Haus“ (ab 0.4.0):** `picnic_grocy.lookup_barcode` ordnet einen Verpackungs-Barcode (EAN) über Picnic exakt dem Grocy-Produkt zu und speichert ihn auf Wunsch. Kennt Picnic ihn nicht, gibt es Vorschläge über Open Food Facts. Der Warenkorb zeigt bei jedem Artikel, wie viel davon noch im Haus ist.
 
 **Grocy-App in HA:** Adresse `http://a0d7b954-grocy`. Die App liefert ihre API nur aus, wenn in ihren Netzwerk-Einstellungen ein Port eingetragen ist (z. B. `9192`).
 
