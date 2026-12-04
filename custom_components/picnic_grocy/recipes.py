@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 import logging
+import re
 from typing import TYPE_CHECKING, Any
 import uuid
 
@@ -30,7 +31,7 @@ STORE_VERSION = 1
 PENDING_MINUTES = 10  # a spoken "ja" refers to the last question for this long
 SHOWN_RESET_HOURS = 6  # "was anderes" avoids what was suggested in the last hours
 
-RECIPE_JSON = """{{"title": "Name des Gerichts", "why": "ein kurzer Satz, warum es passt",
+RECIPE_JSON = """{{"title": "Name des Gerichts", "why": "ein kurzer Satz, warum es passt (ohne IDs und Klammern, wird vorgelesen)",
  "minutes": Gesamtzeit, "servings": Portionen,
  "ingredients": [{{"name": "Zutat", "amount": "200 g", "product_id": ID aus dem Vorrat oder null,
    "use": "all" wenn die Packung(en) aufgebraucht werden, "part" wenn nur ein Teil, "units": verbrauchte Packungen/Stück als Zahl}}],
@@ -67,6 +68,22 @@ Antworte NUR mit JSON:
 Vorrat (ID: Name – Menge – Haltbarkeit):
 {stock}
 """
+
+
+BRANDS = re.compile(
+    r"^(edeka bio bio|edeka herzstücke|edeka genussmomente|edeka bio|edeka|gut&günstig|bio)\s+",
+    re.IGNORECASE,
+)
+
+
+def spoken(name: str) -> str:
+    """Product name as it should be read aloud: no store brand, no % sign."""
+    return BRANDS.sub("", name or "").replace("%", " Prozent").replace("&", " und ").strip()
+
+
+def _plain(text: str) -> str:
+    """Remove '(23, 63)' style IDs the AI sometimes leaves in its explanation."""
+    return re.sub(r"\s*\((?:ID\s*)?\d+(?:\s*,\s*\d+)*\)", "", text or "").strip()
 
 
 def _int(value: Any) -> int | None:
@@ -179,7 +196,7 @@ class RecipeManager:
         return {
             "id": uuid.uuid4().hex[:10],
             "title": str(recipe.get("title") or "Gericht"),
-            "why": str(recipe.get("why") or ""),
+            "why": _plain(str(recipe.get("why") or "")),
             "minutes": _int(recipe.get("minutes")),
             "servings": _int(recipe.get("servings")),
             "ingredients": ingredients,
@@ -329,7 +346,7 @@ class RecipeManager:
             self.pending = None
             return "Ich weiß gerade nicht, was ihr gekocht habt. Frag mich erst nach einem Rezept oder buche es in der Vorrat-Ansicht aus."
         parts = [
-            f"{r['name']} aufgebraucht" if r["action"] == "consume" else f"{r['name']} angebrochen"
+            f"{spoken(r['name'])} aufgebraucht" if r["action"] == "consume" else f"{spoken(r['name'])} angebrochen"
             for r in rows
         ]
         self.pending = {"type": "cooked", "at": dt_util.utcnow(), "rows": rows}
@@ -350,7 +367,7 @@ class RecipeManager:
             )
             if not result["added"]:
                 return "Das habe ich bei Picnic leider nicht gefunden."
-            text = "Liegt im Picnic-Warenkorb: " + ", ".join(result["added"]) + "."
+            text = "Liegt im Picnic-Warenkorb: " + ", ".join(spoken(a) for a in result["added"]) + "."
             if result["unknown"]:
                 text += " Nicht gefunden: " + ", ".join(result["unknown"]) + "."
             return text

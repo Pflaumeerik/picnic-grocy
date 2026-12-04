@@ -123,3 +123,12 @@ async def test_recipe_check_from_photo(hass: HomeAssistant, tmp_path) -> None:
     assert result["recipe"]["missing"] == [{"name": "Parmesan", "amount": "50 g", "optional": False}]
     assert {i["product_id"] for i in result["recipe"]["ingredients"]} == {1, 2}
     assert not any((tmp_path / "kassenbons").iterdir())  # photo removed
+
+
+def test_spoken_and_plain() -> None:
+    from custom_components.picnic_grocy.recipes import _plain, spoken
+
+    assert spoken("Edeka Bio Bio Frische Weidemilch 1,5%") == "Frische Weidemilch 1,5 Prozent"
+    assert _plain("Die Burrata und die Tomaten (23, 63) müssen weg, die Pinsa (21) auch.") == (
+        "Die Burrata und die Tomaten müssen weg, die Pinsa auch."
+    )
