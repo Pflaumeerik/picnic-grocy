@@ -1,6 +1,8 @@
 <img src="docs/icon.png" alt="" width="96" align="right">
 
-# Picnic → Grocy
+# Speisekammer
+
+*Formerly "Picnic → Grocy". The internal domain is still `picnic_grocy`, so existing services and entities keep working.*
 
 Home Assistant integration that books your delivered [Picnic](https://picnic.app) groceries into [Grocy](https://grocy.info) – automatically, after every delivery.
 
@@ -23,7 +25,7 @@ Deliveries that already existed when you set up the integration are **not** impo
 ## Installation
 
 1. HACS / Marketplace → ⋮ → *Custom repositories* → `https://github.com/Pflaumeerik/picnic-grocy`, type *Integration* → download → restart Home Assistant.
-2. *Settings → Devices & services → Add integration → Picnic → Grocy*.
+2. *Settings → Devices & services → Add integration → Speisekammer*.
 3. Enter Picnic country, e-mail, password, the Grocy URL and a Grocy API key. Picnic usually asks for a second factor – choose SMS or e-mail and enter the code.
 
 **Grocy add-on:** use `http://a0d7b954-grocy`. The add-on only serves its API when a host port is set in its network settings (e.g. `9192`).
@@ -55,7 +57,7 @@ Picnic's cart is available in Home Assistant:
 
 A sidebar panel **"Kassenbon"** (for all users, also non-admins): take a photo of a receipt from any shop, an AI Task entity (e.g. Google Gemini) reads it, you check and correct the lines (product, amount, price) and book them into Grocy – with price, purchase date and the shop as shopping location. Unknown lines can be created as new products. The AI gets your Grocy product list, so abbreviations like "BIO VOLLM 3,8%" map to your products.
 
-**Shelf photos (0.8.0):** the panel (now "Kassenbon & Vorrat") also takes a photo of a fridge compartment, freezer drawer or shelf. The AI counts the products, you check them, pick the location, and the counted amounts are set via Grocy's inventory booking – ideal for the first inventory.
+**Shelf photos (0.8.0):** the panel (now "Speisekammer") also takes a photo of a fridge compartment, freezer drawer or shelf. The AI counts the products, you check them, pick the location, and the counted amounts are set via Grocy's inventory booking – ideal for the first inventory.
 
 Needs an `ai_task` entity that supports attachments. The photo is stored in `/media/kassenbons` only until it is booked or discarded (unconfirmed photos are deleted after two days) and is sent to the AI provider for reading.
 
@@ -70,7 +72,7 @@ Tip (Android/iOS companion app): open the panel and add it to the home screen fo
 
 ## Pantry, recipes and recipe check (since 0.9.0)
 
-The panel **"Kassenbon & Vorrat"** has three tabs:
+The panel **"Speisekammer"** has three tabs:
 
 - **🧺 Vorrat** – everything in stock as tiles with picture, by location, "expiring soon" first, with search. Tap a product: −1 used, thrown away (booked as spoiled), add to Picnic cart, take a photo, change location, +1. Pictures come from Picnic and Open Food Facts and are stored in Grocy (`picnic_grocy.fetch_pictures`); without a picture a fitting emoji is shown. Deep link: `/kassenbon#vorrat`.
 - **🍳 Kochen** – the AI suggests one dish from what is at home (expiring first; household size, preferences and weekday time from the options), "something else", ⭐ save as favourite, missing items into the Picnic cart, **✅ Gekocht** with a list to confirm what was used up or opened.
@@ -91,7 +93,7 @@ triggers:
 actions:
   - action: notify.mobile_app_your_phone
     data:
-      title: "Picnic → Grocy"
+      title: "Speisekammer"
       message: >
         {{ trigger.event.data.booked }} articles booked,
         {{ trigger.event.data.new_products }} new products.
@@ -111,7 +113,7 @@ Lieferungen, die es beim Einrichten schon gab, werden nicht automatisch importie
 
 **Der Probelauf ist anfangs eingeschaltet:** Die Integration zeigt nur an, was sie einbuchen würde. Schalte ihn in den Optionen aus, wenn ein Test passt.
 
-**Installation:** HACS bzw. Marketplace → ⋮ → *Benutzerdefinierte Repositories* → `https://github.com/Pflaumeerik/picnic-grocy`, Typ *Integration* → herunterladen → HA neu starten → Integration „Picnic → Grocy“ hinzufügen. Gib Land, Picnic-Zugangsdaten, die Grocy-Adresse und einen Grocy-API-Schlüssel ein und bestätige dann den 2FA-Code.
+**Installation:** HACS bzw. Marketplace → ⋮ → *Benutzerdefinierte Repositories* → `https://github.com/Pflaumeerik/picnic-grocy`, Typ *Integration* → herunterladen → HA neu starten → Integration „Speisekammer“ hinzufügen. Gib Land, Picnic-Zugangsdaten, die Grocy-Adresse und einen Grocy-API-Schlüssel ein und bestätige dann den 2FA-Code.
 
 **Picnic-Warenkorb (ab 0.3.0):** Sensor „Warenkorb“ mit allen Artikeln, Knopf „Warenkorb aktualisieren“ und die Aktionen `picnic_grocy.add_to_cart`, `remove_from_cart` und `get_cart`. Beim Hinzufügen sucht die Integration das Produkt in Grocy unter den schon bei Picnic gekauften Produkten und legt genau diesen Artikel in den Warenkorb. Änderungen in der Picnic-App sieht der Sensor erst nach der nächsten Aktualisierung.
 
@@ -121,9 +123,9 @@ Lieferungen, die es beim Einrichten schon gab, werden nicht automatisch importie
 
 **KI-Haltbarkeit und „Geht bald aus“ (ab 0.6.0):** Neue Produkte bekommen eine von der KI geschätzte Haltbarkeit statt pauschal 7/180 Tage; `picnic_grocy.estimate_best_before` korrigiert vorhandene Produkte und deren geschätzte Bestandsdaten. Der Sensor „Geht bald aus“ lernt aus dem Grocy-Journal, wie schnell ihr etwas verbraucht, und kann knappe Produkte auf eine To-do-Liste setzen. In den Optionen lässt sich die KI wählen (z. B. Gemini oder Claude). Ab 0.7.0 erkennt die KI auch Tiefkühlware und verschiebt sie samt Bestand in den Tiefkühler.
 
-**Inventur per Foto (ab 0.8.0):** Auf der Seite „Kassenbon & Vorrat“ ein Kühlschrankfach oder Regal fotografieren; die KI zählt die Produkte, ihr prüft, wählt den Lagerort und übernehmt die Anzahl als Bestand.
+**Inventur per Foto (ab 0.8.0):** Auf der Seite „Speisekammer“ ein Kühlschrankfach oder Regal fotografieren; die KI zählt die Produkte, ihr prüft, wählt den Lagerort und übernehmt die Anzahl als Bestand.
 
-**Vorrat, Kochen, Rezept prüfen (ab 0.9.0):** Die Seite „Kassenbon & Vorrat“ hat drei Reiter: Vorrat mit Bildern (nach Lagerort, bald Ablaufendes zuerst, Suche, Aktionen je Produkt), Kochen (KI-Vorschlag aus dem Vorrat, gemerkte Rezepte, Fehlendes in den Picnic-Warenkorb, „Gekocht“ zum Ausbuchen) und Erfassen (Kassenbon, Regal, Rezept prüfen mit Ersatzvorschlägen). Für den Satelliten gibt es `suggest_recipe`, `recipe_answer` und `recipe_cooked`.
+**Vorrat, Kochen, Rezept prüfen (ab 0.9.0):** Die Seite „Speisekammer“ hat drei Reiter: Vorrat mit Bildern (nach Lagerort, bald Ablaufendes zuerst, Suche, Aktionen je Produkt), Kochen (KI-Vorschlag aus dem Vorrat, gemerkte Rezepte, Fehlendes in den Picnic-Warenkorb, „Gekocht“ zum Ausbuchen) und Erfassen (Kassenbon, Regal, Rezept prüfen mit Ersatzvorschlägen). Für den Satelliten gibt es `suggest_recipe`, `recipe_answer` und `recipe_cooked`.
 
 **Grocy-App in HA:** Adresse `http://a0d7b954-grocy`. Die App liefert ihre API nur aus, wenn in ihren Netzwerk-Einstellungen ein Port eingetragen ist (z. B. `9192`).
 

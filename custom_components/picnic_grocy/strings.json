@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "title": "Picnic → Grocy",
+        "title": "Speisekammer",
         "description": "Log in to Picnic and connect your Grocy instance. Tip: create a separate API key in Grocy for this integration.",
         "data": {
           "country": "Picnic country",

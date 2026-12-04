@@ -30,14 +30,14 @@ def _manager(hass: HomeAssistant):
     for entry in hass.config_entries.async_entries(DOMAIN):
         if entry.state is ConfigEntryState.LOADED:
             return entry.runtime_data.receipts
-    raise HomeAssistantError("Picnic → Grocy ist nicht geladen")
+    raise HomeAssistantError("Speisekammer ist nicht geladen")
 
 
 def _coord(hass: HomeAssistant):
     for entry in hass.config_entries.async_entries(DOMAIN):
         if entry.state is ConfigEntryState.LOADED:
             return entry.runtime_data
-    raise HomeAssistantError("Picnic → Grocy ist nicht geladen")
+    raise HomeAssistantError("Speisekammer ist nicht geladen")
 
 
 def _error(err: Exception) -> web.Response:
@@ -241,9 +241,9 @@ async def async_register(hass: HomeAssistant) -> None:
         hass,
         frontend_url_path=PANEL_URL,
         webcomponent_name=PANEL_ELEMENT,
-        sidebar_title="Kassenbon & Vorrat",
+        sidebar_title="Speisekammer",
         sidebar_icon="mdi:receipt-text-outline",
-        module_url=f"{STATIC_URL}/receipt-panel.js?v=0.9.0",
+        module_url=f"{STATIC_URL}/receipt-panel.js?v=0.10.0",
         require_admin=False,
     )
 

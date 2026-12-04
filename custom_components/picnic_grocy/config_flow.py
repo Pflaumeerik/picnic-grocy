@@ -1,4 +1,4 @@
-"""Config and options flow for Picnic → Grocy."""
+"""Config and options flow for Speisekammer."""
 
 from __future__ import annotations
 
@@ -94,7 +94,7 @@ _CODE_SCHEMA = vol.Schema({vol.Required(CONF_2FA_CODE): str})
 
 
 class PicnicGrocyConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Set up Picnic → Grocy."""
+    """Set up Speisekammer."""
 
     VERSION = 1
 

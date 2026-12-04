@@ -60,7 +60,7 @@ async def test_new_delivery_imported_automatically(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
     assert len(grocy.stock) == 2
     assert events and events[0].data["delivery_id"] == "D2"
-    state = hass.states.get("sensor.picnic_grocy_last_import")
+    state = hass.states.get("sensor.speisekammer_last_import")
     assert state is not None and state.state == "2"
 
     # Not imported twice
@@ -137,7 +137,7 @@ async def test_no_polling_but_daily_and_button(hass: HomeAssistant) -> None:
 
     # The button imports right away.
     await hass.services.async_call(
-        "button", "press", {"entity_id": "button.picnic_grocy_check_deliveries_now"}, blocking=True
+        "button", "press", {"entity_id": "button.speisekammer_check_deliveries_now"}, blocking=True
     )
     await hass.async_block_till_done()
     assert len(grocy.stock) == 2

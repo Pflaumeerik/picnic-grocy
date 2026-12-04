@@ -1,4 +1,4 @@
-"""Constants for the Picnic → Grocy integration."""
+"""Constants for the Speisekammer integration."""
 
 from __future__ import annotations
 

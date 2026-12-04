@@ -47,7 +47,7 @@ class LastImportSensor(CoordinatorEntity[PicnicGrocyCoordinator], SensorEntity):
         self._attr_unique_id = f"{entry.entry_id}_last_import"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)},
-            name="Picnic → Grocy",
+            name="Speisekammer",
             manufacturer="picnic-grocy",
             entry_type=DeviceEntryType.SERVICE,
         )
@@ -97,7 +97,7 @@ class CartSensor(CoordinatorEntity[CartCoordinator], SensorEntity):
         self._attr_unique_id = f"{entry.entry_id}_cart"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)},
-            name="Picnic → Grocy",
+            name="Speisekammer",
             manufacturer="picnic-grocy",
             entry_type=DeviceEntryType.SERVICE,
         )
@@ -134,7 +134,7 @@ class ForecastSensor(CoordinatorEntity[ForecastCoordinator], SensorEntity):
         self._attr_unique_id = f"{entry.entry_id}_running_low"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)},
-            name="Picnic → Grocy",
+            name="Speisekammer",
             manufacturer="picnic-grocy",
             entry_type=DeviceEntryType.SERVICE,
         )

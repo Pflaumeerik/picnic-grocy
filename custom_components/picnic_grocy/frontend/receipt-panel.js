@@ -1,4 +1,4 @@
-// Kassenbon & Vorrat – the family's one screen for the pantry:
+// Speisekammer – the family's one screen for the pantry:
 //   Vorrat:   what is at home (pictures, by location, expiring first) + quick actions
 //   Kochen:   recipe ideas from the stock, favourites, "Gekocht" booking
 //   Erfassen: receipt photo, shelf photo (inventory), recipe check
@@ -703,7 +703,7 @@ class PicnicGrocyReceipt extends HTMLElement {
           border:4px solid var(--divider-color); border-top-color: var(--primary-color); animation: spin 1s linear infinite; }
         @keyframes spin { to { transform: rotate(360deg); } }
       </style>
-      <div class="toolbar"><ha-menu-button></ha-menu-button><span>Kassenbon & Vorrat</span></div>
+      <div class="toolbar"><ha-menu-button></ha-menu-button><span>Speisekammer</span></div>
       <div class="tabs">${tabBtn("pantry", "🧺 Vorrat")}${tabBtn("cook", "🍳 Kochen")}${tabBtn("capture", "📷 Erfassen")}</div>
       <div class="content">${body}</div>
       ${this.tab === "pantry" ? this.detailHtml() : ""}

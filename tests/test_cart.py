@@ -43,7 +43,7 @@ async def test_add_by_name(hass: HomeAssistant) -> None:
     assert result["amount_in_cart"] == 2
     assert picnic.cart == {"s100": ("Milch 3,5%", 2)}
     await hass.async_block_till_done()
-    state = hass.states.get("sensor.picnic_grocy_warenkorb") or next(
+    state = hass.states.get("sensor.speisekammer_warenkorb") or next(
         s for s in hass.states.async_all("sensor") if s.entity_id.endswith("_cart")
     )
     assert state.state == "2"

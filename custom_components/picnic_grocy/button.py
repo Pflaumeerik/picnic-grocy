@@ -35,7 +35,7 @@ class CheckNowButton(CoordinatorEntity[PicnicGrocyCoordinator], ButtonEntity):
         self._attr_unique_id = f"{entry.entry_id}_check_now"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)},
-            name="Picnic → Grocy",
+            name="Speisekammer",
             manufacturer="picnic-grocy",
             entry_type=DeviceEntryType.SERVICE,
         )

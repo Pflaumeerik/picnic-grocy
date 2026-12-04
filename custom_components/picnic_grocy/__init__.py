@@ -1,4 +1,4 @@
-"""Picnic → Grocy: book delivered Picnic groceries into Grocy."""
+"""Speisekammer: book delivered Picnic groceries into Grocy."""
 
 from __future__ import annotations
 
@@ -148,7 +148,7 @@ def _coordinator(hass: HomeAssistant, call: ServiceCall) -> PicnicGrocyCoordinat
     if entry_id := call.data.get(ATTR_CONFIG_ENTRY_ID):
         entries = [e for e in entries if e.entry_id == entry_id]
     if not entries:
-        raise ServiceValidationError("No loaded Picnic → Grocy entry found")
+        raise ServiceValidationError("No loaded Speisekammer entry found")
     return entries[0].runtime_data
 
 

@@ -256,7 +256,7 @@ class PicnicGrocyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         german = (self.hass.config.language or "").startswith("de")
         if german:
-            title = "Picnic → Grocy" + (" (Probelauf)" if result.dry_run else "")
+            title = "Speisekammer" + (" (Probelauf)" if result.dry_run else "")
             lines = [
                 f"{summary['booked']} von {summary['articles']} Artikeln "
                 + ("würden eingebucht." if result.dry_run else "eingebucht."),
@@ -271,7 +271,7 @@ class PicnicGrocyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if new_names:
                 lines.append("\nBitte prüfen (MHD-Vorgabe, Lagerort): " + ", ".join(new_names[:30]))
         else:
-            title = "Picnic → Grocy" + (" (dry run)" if result.dry_run else "")
+            title = "Speisekammer" + (" (dry run)" if result.dry_run else "")
             lines = [
                 f"{summary['booked']} of {summary['articles']} articles "
                 + ("would be booked." if result.dry_run else "booked."),
