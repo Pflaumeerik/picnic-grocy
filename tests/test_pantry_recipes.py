@@ -1,0 +1,125 @@
+"""Pantry view, product actions, pictures and recipes."""
+
+import json
+
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
+
+from custom_components.picnic_grocy.const import DOMAIN
+from custom_components.picnic_grocy.pantry import emoji_for
+
+from .test_init import _setup
+
+
+def test_emoji() -> None:
+    assert emoji_for("Edeka Bio Frische Weidemilch") == "🥛"
+    assert emoji_for("Barilla Spaghettoni") == "🍝"
+    assert emoji_for("Sidolin Glasreiniger") == "🧽"
+    assert emoji_for("Irgendwas") == "🛒"
+
+
+async def _ai(hass, answer):
+    calls = []
+
+    async def generate(call: ServiceCall):
+        calls.append(call.data)
+        return {"conversation_id": "c", "data": json.dumps(answer)}
+
+    hass.states.async_set("ai_task.test", "unknown")
+    hass.services.async_register("ai_task", "generate_data", generate,
+                                 supports_response=SupportsResponse.ONLY)
+    return calls
+
+
+async def test_stock_actions_and_pictures(hass: HomeAssistant) -> None:
+    entry, picnic, grocy = await _setup(hass)
+    pantry = entry.runtime_data.pantry
+    grocy.prods[2] = {"id": 2, "name": "Weidemilch", "location_id": 2, "default_best_before_days": 7}
+    grocy.barcodes["picnic:s100"] = 2
+    grocy.stock.append((2, {"amount": 2}))
+    view = await pantry.async_stock()
+    milk = next(p for p in view["products"] if p["id"] == 2)
+    assert milk["emoji"] == "🥛" and milk["picnic_id"] == "s100" and milk["picture"] is False
+
+    await pantry.async_action(2, "consume")
+    await pantry.async_action(2, "spoil")
+    assert grocy.consumed == [(2, 1, False), (2, 1, True)]
+    await pantry.async_action(2, "add")
+    assert grocy.stock[-1][0] == 2
+    result = await pantry.async_action(2, "cart")
+    assert result["picnic_id"] == "s100" and picnic.cart["s100"][1] == 1
+
+    stats = await pantry.async_fetch_pictures([2])
+    assert stats == {"picnic": 1, "off": 0, "missing": 0}
+    assert grocy.prods[2]["picture_file_name"] == "picnic_grocy_2.jpg"
+    assert (await pantry.async_picture(2))[0] == b"png-img100"
+
+
+async def test_recipe_suggest_voice_and_cooked(hass: HomeAssistant) -> None:
+    entry, picnic, grocy = await _setup(hass)
+    recipes = entry.runtime_data.recipes
+    grocy.prods[2] = {"id": 2, "name": "Weidemilch"}
+    grocy.barcodes["picnic:s100"] = 2
+    grocy.stock.append((2, {"amount": 1}))
+    grocy.stock.append((1, {"amount": 1}))
+    calls = await _ai(hass, {
+        "title": "Milchreis", "why": "Die Milch muss weg.", "minutes": 30, "servings": 4,
+        "ingredients": [
+            {"name": "Milch", "amount": "1 l", "product_id": 2, "use": "all", "units": 1},
+            {"name": "Reis", "amount": "250 g", "product_id": 999},
+            {"name": "Spaghetti", "amount": "1", "product_id": 1, "use": "part"},
+        ],
+        "missing": [{"name": "Milch", "amount": "1 l", "optional": False}],
+        "steps": ["Kochen"],
+    })
+    answer = await hass.services.async_call(DOMAIN, "suggest_recipe", {},
+                                            blocking=True, return_response=True)
+    assert "4 Personen" in calls[0]["instructions"] and "2: Weidemilch" in calls[0]["instructions"]
+    assert answer["speech"].startswith("Wie wäre es mit Milchreis?")
+    assert "Soll ich das in den Picnic-Warenkorb legen?" in answer["speech"]
+    recipe = answer["recipe"]
+    assert recipe["ingredients"][1]["product_id"] is None  # unknown id dropped
+
+    yes = await hass.services.async_call(DOMAIN, "recipe_answer", {"answer": True},
+                                         blocking=True, return_response=True)
+    assert "Picnic-Warenkorb" in yes["speech"] and picnic.cart["s100"][1] == 1
+    again = await hass.services.async_call(DOMAIN, "recipe_answer", {"answer": True},
+                                           blocking=True, return_response=True)
+    assert again["speech"] == "Ich habe gerade nichts gefragt."
+
+    await hass.services.async_call(DOMAIN, "suggest_recipe", {"another": True},
+                                   blocking=True, return_response=True)
+    assert "Milchreis" in calls[1]["instructions"].split("Nicht vorschlagen")[1].split("\n")[0]
+
+    cooked = await hass.services.async_call(DOMAIN, "recipe_cooked", {},
+                                            blocking=True, return_response=True)
+    assert cooked["rows"] == [
+        {"product_id": 2, "name": "Weidemilch", "action": "consume", "amount": 1.0},
+        {"product_id": 1, "name": "Spaghetti", "action": "open", "amount": 1.0},
+    ]
+    done = await hass.services.async_call(DOMAIN, "recipe_answer", {"answer": True},
+                                          blocking=True, return_response=True)
+    assert done["speech"].startswith("Erledigt")
+    assert grocy.consumed == [(2, 1.0, False)] and grocy.opened == [1]
+
+    saved = await recipes.async_save_current()
+    assert recipes.favorites[0]["title"] == saved["title"] == "Milchreis"
+
+
+async def test_recipe_check_from_photo(hass: HomeAssistant, tmp_path) -> None:
+    hass.config.media_dirs = {"local": str(tmp_path)}
+    entry, _, grocy = await _setup(hass)
+    grocy.prods[2] = {"id": 2, "name": "Cremefine"}
+    grocy.stock.append((2, {"amount": 2}))
+    grocy.stock.append((1, {"amount": 1}))
+    await _ai(hass, {"title": "Nudelauflauf", "items": [
+        {"name": "Spaghetti", "amount": "400 g", "status": "have", "product_id": 1},
+        {"name": "Sahne", "amount": "200 g", "status": "missing", "product_id": None,
+         "substitute": {"name": "Cremefine", "product_id": 2}},
+        {"name": "Parmesan", "amount": "50 g", "status": "missing", "product_id": None, "substitute": None},
+    ]})
+    result = await entry.runtime_data.receipts.async_analyze(b"x", "image/jpeg", None, "recipe")
+    assert result["mode"] == "recipe"
+    assert [i["status"] for i in result["items"]] == ["have", "missing", "missing"]
+    assert result["recipe"]["missing"] == [{"name": "Parmesan", "amount": "50 g", "optional": False}]
+    assert {i["product_id"] for i in result["recipe"]["ingredients"]} == {1, 2}
+    assert not any((tmp_path / "kassenbons").iterdir())  # photo removed

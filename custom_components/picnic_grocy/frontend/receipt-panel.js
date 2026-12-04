@@ -1,15 +1,33 @@
-// Kassenbon & Vorrat: Foto → KI liest Bon oder Regal → kontrollieren → Grocy.
+// Kassenbon & Vorrat – the family's one screen for the pantry:
+//   Vorrat:   what is at home (pictures, by location, expiring first) + quick actions
+//   Kochen:   recipe ideas from the stock, favourites, "Gekocht" booking
+//   Erfassen: receipt photo, shelf photo (inventory), recipe check
 // Plain web component, no build step. Uses the logged-in HA user (hass.fetchWithAuth).
 
 const API = "/api/picnic_grocy";
 const MAX_SIDE = 2000;
+const TABS = { vorrat: "pantry", kochen: "cook", erfassen: "capture" };
 
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const euro = (v) => (v == null || v === "" ? "" : Number(v).toFixed(2).replace(".", ","));
+const num = (v) => (Math.round(Number(v) * 10) / 10).toString().replace(".", ",");
+const short = (n) =>
+  String(n || "").replace(/^(edeka bio bio|edeka herzstücke|edeka genussmomente|edeka bio|edeka|gut&günstig)\s+/i, "");
 
-async function shrink(file) {
-  // Phones take 10+ MB photos; 2000 px JPEG is plenty for a receipt.
+function bbdText(p) {
+  if (p.days_left == null) return "";
+  const d = p.days_left;
+  if (d < 0) return `seit ${-d} T. abgelaufen`;
+  if (d === 0) return "heute fällig";
+  if (d === 1) return "bis morgen";
+  if (d <= 14) return `noch ${d} Tage`;
+  return `bis ${p.best_before.slice(8, 10)}.${p.best_before.slice(5, 7)}.${p.best_before.slice(2, 4)}`;
+}
+const bbdClass = (p) => (p.days_left == null ? "" : p.days_left < 0 ? "red" : p.days_left <= 3 ? "orange" : "");
+
+async function shrink(file, side = MAX_SIDE) {
+  // Phones take 10+ MB photos; 2000 px JPEG is plenty.
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise((ok, fail) => {
@@ -18,14 +36,14 @@ async function shrink(file) {
       i.onerror = fail;
       i.src = url;
     });
-    const scale = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+    const scale = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight));
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(img.naturalWidth * scale);
     canvas.height = Math.round(img.naturalHeight * scale);
     canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
     return await new Promise((ok) => canvas.toBlob(ok, "image/jpeg", 0.85));
   } catch (e) {
-    return file; // unknown format: send as is
+    return file;
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -35,17 +53,36 @@ class PicnicGrocyReceipt extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this.state = "start"; // start | reading | review | booking | done | error
+    this.tab = TABS[(location.hash || "").replace("#", "")] || "pantry";
+    // capture tab
+    this.state = "start"; // start | reading | review | booking | done | error | check
     this.receipt = null;
     this.result = null;
+    this.check = null;
     this.message = "";
-    this.mode = "receipt"; // receipt | shelf
+    this.mode = "receipt"; // receipt | shelf | recipe
+    // pantry tab
+    this.stock = null;
+    this.loc = "all";
+    this.search = "";
+    this.detail = null;
+    this.pics = new Map(); // product id -> object URL | "none"
+    // cook tab
+    this.recipe = null;
+    this.favorites = [];
+    this.cooked = null;
+    this.cookBusy = "";
+    this.cookError = "";
+    this.toastText = "";
   }
 
   set hass(hass) {
     const first = !this._hass;
     this._hass = hass;
-    if (first) this.render();
+    if (first) {
+      this.render();
+      this.openTab(this.tab);
+    }
     const menu = this.shadowRoot.querySelector("ha-menu-button");
     if (menu) menu.hass = hass;
   }
@@ -57,7 +94,14 @@ class PicnicGrocyReceipt extends HTMLElement {
   }
 
   async api(path, options = {}) {
-    const resp = await this._hass.fetchWithAuth(API + path, options);
+    const opts = { ...options };
+    if (opts.json !== undefined) {
+      opts.method = opts.method || "POST";
+      opts.headers = { "Content-Type": "application/json" };
+      opts.body = JSON.stringify(opts.json);
+      delete opts.json;
+    }
+    const resp = await this._hass.fetchWithAuth(API + path, opts);
     let data = {};
     try {
       data = await resp.json();
@@ -68,6 +112,328 @@ class PicnicGrocyReceipt extends HTMLElement {
     return data;
   }
 
+  toast(text) {
+    this.toastText = text;
+    this.render();
+    clearTimeout(this._toastTimer);
+    this._toastTimer = setTimeout(() => {
+      this.toastText = "";
+      this.render();
+    }, 3500);
+  }
+
+  async openTab(tab) {
+    this.tab = tab;
+    this.render();
+    if (tab === "pantry") await this.loadStock();
+    if (tab === "cook") await this.loadCook();
+  }
+
+  // ---------------------------------------------------------------- pantry
+
+  async loadStock() {
+    try {
+      this.stock = await this.api("/stock");
+    } catch (e) {
+      this.stock = { error: e.message, products: [], locations: [] };
+    }
+    if (this.detail) this.detail = this.stock.products.find((p) => p.id === this.detail.id) || null;
+    this.render();
+  }
+
+  filtered() {
+    const q = this.search.trim().toLowerCase();
+    return (this.stock?.products || []).filter(
+      (p) => (this.loc === "all" || String(p.location_id) === String(this.loc)) && (!q || p.name.toLowerCase().includes(q))
+    );
+  }
+
+  tile(p) {
+    const pic = this.pics.get(p.id);
+    const img = p.picture && pic && pic.startsWith("blob:")
+      ? `<img src="${pic}" alt="">`
+      : p.picture && (!pic || pic === "loading")
+      ? `<img data-pid="${p.id}" alt="">`
+      : `<span class="emoji">${p.emoji}</span>`;
+    return `<button class="tile" data-id="${p.id}">
+      <div class="pic">${img}</div>
+      <div class="tname">${esc(short(p.name))}</div>
+      <div class="tmeta"><b>${num(p.amount)}×</b>${p.opened ? " · offen" : ""}
+        <span class="${bbdClass(p)}">${esc(bbdText(p))}</span></div>
+    </button>`;
+  }
+
+  pantryHtml() {
+    if (!this.stock) return `<div class="center"><div class="spinner"></div></div>`;
+    if (this.stock.error) return `<p class="err">⚠️ ${esc(this.stock.error)}</p>`;
+    const locs = this.stock.locations;
+    const all = this.stock.products;
+    const chips = [{ id: "all", name: "Alle" }, ...locs]
+      .map((l) => {
+        const n = l.id === "all" ? all.length : all.filter((p) => p.location_id === l.id).length;
+        if (l.id !== "all" && !n) return "";
+        return `<button class="chip ${String(this.loc) === String(l.id) ? "on" : ""}" data-loc="${l.id}">${esc(l.name)} ${n}</button>`;
+      })
+      .join("");
+    return `
+      <input id="search" type="search" placeholder="🔍 Suchen, z. B. Quark" value="${esc(this.search)}">
+      <div class="chips">${chips}</div>
+      <div id="list">${this.listHtml()}</div>`;
+  }
+
+  listHtml() {
+    const items = this.filtered();
+    if (!items.length) return `<p class="hint center">Nichts gefunden.</p>`;
+    const soon = items.filter((p) => p.days_left != null && p.days_left <= 3).sort((a, b) => a.days_left - b.days_left);
+    let html = soon.length
+      ? `<h3>⏰ Bald ablaufen</h3><div class="grid">${soon.map((p) => this.tile(p)).join("")}</div>`
+      : "";
+    const locs = this.stock.locations.filter((l) => this.loc === "all" || String(l.id) === String(this.loc));
+    for (const l of locs) {
+      const group = items.filter((p) => p.location_id === l.id);
+      if (!group.length) continue;
+      html += `<h3>${esc(l.name)} <span class="hint">${group.length}</span></h3>
+        <div class="grid">${group.map((p) => this.tile(p)).join("")}</div>`;
+    }
+    const rest = items.filter((p) => !this.stock.locations.some((l) => l.id === p.location_id));
+    if (rest.length) html += `<h3>Ohne Lagerort</h3><div class="grid">${rest.map((p) => this.tile(p)).join("")}</div>`;
+    return html;
+  }
+
+  detailHtml() {
+    const p = this.detail;
+    if (!p) return "";
+    const pic = this.pics.get(p.id);
+    const img = pic && pic.startsWith("blob:") ? `<img src="${pic}" alt="">` : `<span class="emoji big-emoji">${p.emoji}</span>`;
+    const locOptions = (this.stock?.locations || [])
+      .map((l) => `<option value="${l.id}" ${l.id === p.location_id ? "selected" : ""}>${esc(l.name)}</option>`)
+      .join("");
+    return `<div class="sheet-bg" id="sheetbg"><div class="sheet" role="dialog">
+      <div class="dpic">${img}</div>
+      <h2>${esc(p.name)}</h2>
+      <p>${num(p.amount)} Stück${p.opened ? ` (${num(p.opened)} offen)` : ""}
+        ${p.days_left != null ? ` · <span class="${bbdClass(p)}">${esc(bbdText(p))}</span>` : " · läuft nicht ab"}</p>
+      <div class="acts">
+        <button data-act="consume">➖ 1 verbraucht</button>
+        <button data-act="spoil">🗑 Weggeworfen</button>
+        ${p.picnic_id ? `<button data-act="cart">🛒 In den Picnic-Warenkorb</button>` : ""}
+        <label class="btn">📷 Foto<input id="ppic" type="file" accept="image/*" capture="environment" hidden></label>
+        <label class="locsel">Lagerort <select id="pmove">${locOptions}</select></label>
+        <button data-act="add">➕ 1 dazu</button>
+      </div>
+      <button id="close" class="primary">Schließen</button>
+    </div></div>`;
+  }
+
+  async productAction(act, value) {
+    const p = this.detail;
+    if (!p) return;
+    try {
+      await this.api(`/product/${p.id}/${act}`, { json: { value } });
+      const msg = {
+        consume: "1 × verbraucht",
+        spoil: "Als weggeworfen gebucht",
+        add: "1 × dazu",
+        cart: "Liegt im Picnic-Warenkorb",
+        move: "Lagerort geändert",
+      }[act];
+      if (act === "spoil" || act === "consume") {
+        if (p.amount <= 1) this.detail = null;
+      }
+      await this.loadStock();
+      this.toast(`✅ ${msg}`);
+    } catch (e) {
+      this.toast(`⚠️ ${e.message}`);
+    }
+  }
+
+  async productPhoto(ev) {
+    const file = ev.target.files && ev.target.files[0];
+    if (!file || !this.detail) return;
+    const id = this.detail.id;
+    try {
+      const form = new FormData();
+      form.append("image", await shrink(file, 800), "foto.jpg");
+      await this.api(`/product/${id}/picture`, { method: "POST", body: form });
+      this.pics.delete(id);
+      await this.loadStock();
+      this.toast("✅ Foto gespeichert");
+    } catch (e) {
+      this.toast(`⚠️ ${e.message}`);
+    }
+  }
+
+  loadPictures() {
+    const imgs = this.shadowRoot.querySelectorAll("img[data-pid]");
+    if (!imgs.length) return;
+    const load = async (img) => {
+      const id = Number(img.dataset.pid);
+      const known = this.pics.get(id);
+      if (known && known.startsWith("blob:")) {
+        img.src = known;
+        img.removeAttribute("data-pid");
+        return;
+      }
+      if (known) return;
+      this.pics.set(id, "loading");
+      try {
+        const resp = await this._hass.fetchWithAuth(`${API}/picture/${id}`);
+        if (!resp.ok) throw new Error();
+        const url = URL.createObjectURL(await resp.blob());
+        this.pics.set(id, url);
+        this.shadowRoot.querySelectorAll(`img[data-pid="${id}"]`).forEach((el) => {
+          el.src = url;
+          el.removeAttribute("data-pid");
+        });
+      } catch (e) {
+        this.pics.set(id, "none");
+      }
+    };
+    if (!this._observer) {
+      this._observer = new IntersectionObserver((entries) => {
+        entries.forEach((e) => {
+          if (e.isIntersecting) {
+            this._observer.unobserve(e.target);
+            load(e.target);
+          }
+        });
+      }, { rootMargin: "200px" });
+    }
+    imgs.forEach((img) => this._observer.observe(img));
+  }
+
+  // ---------------------------------------------------------------- cook
+
+  async loadCook() {
+    try {
+      const [current, favs] = await Promise.all([this.api("/recipe/current"), this.api("/recipe/favorites")]);
+      if (current && current.title && !this.recipe) this.recipe = current;
+      this.favorites = favs || [];
+    } catch (e) {
+      this.cookError = e.message;
+    }
+    this.render();
+  }
+
+  async suggest(another) {
+    const wish = this.shadowRoot.querySelector("#wish")?.value || "";
+    this.cookBusy = "Ich überlege …";
+    this.cookError = "";
+    this.cooked = null;
+    this.render();
+    try {
+      this.recipe = await this.api("/recipe/suggest", { json: { wish, another } });
+    } catch (e) {
+      this.cookError = e.message;
+    }
+    this.cookBusy = "";
+    this.render();
+  }
+
+  async recipeAction(action) {
+    try {
+      if (action === "save") {
+        await this.api("/recipe/save", { json: {} });
+        this.favorites = await this.api("/recipe/favorites");
+        this.toast("⭐ Gemerkt");
+      } else if (action === "cart") {
+        const boxes = [...this.shadowRoot.querySelectorAll("input.miss")];
+        const names = boxes.length ? boxes.filter((c) => c.checked).map((c) => c.value) : null;
+        const r = await this.api("/recipe/cart", { json: { names } });
+        this.toast(
+          r.added.length
+            ? `🛒 Im Warenkorb: ${r.added.join(", ")}${r.unknown.length ? ` · nicht gefunden: ${r.unknown.join(", ")}` : ""}`
+            : "⚠️ Bei Picnic nicht gefunden"
+        );
+      } else if (action === "cooked") {
+        this.cooked = await this.api("/recipe/cooked", { json: {} });
+        this.tab = "cook";
+        this.render();
+      } else if (action === "book") {
+        const rows = (this.cooked || []).map((r, i) => {
+          const sel = this.shadowRoot.querySelector(`#ck${i}`).value;
+          const amount = Number(this.shadowRoot.querySelector(`#cka${i}`)?.value || 1);
+          return { ...r, action: sel, amount };
+        });
+        const res = await this.api("/recipe/book_cooked", { json: { rows } });
+        this.cooked = null;
+        this.toast(res.failed.length ? `⚠️ Nicht geklappt: ${res.failed.map((f) => f.name).join(", ")}` : "✅ Ausgebucht – guten Appetit!");
+        this.stock = null;
+      }
+    } catch (e) {
+      this.toast(`⚠️ ${e.message}`);
+    }
+  }
+
+  async favorite(id, del) {
+    try {
+      if (del) {
+        await this.api("/recipe/delete", { json: { id } });
+        this.favorites = this.favorites.filter((f) => f.id !== id);
+      } else {
+        this.recipe = await this.api("/recipe/load", { json: { id } });
+        this.cooked = null;
+      }
+      this.render();
+    } catch (e) {
+      this.toast(`⚠️ ${e.message}`);
+    }
+  }
+
+  recipeHtml(r) {
+    const ings = r.ingredients
+      .map((i) => `<li>✅ ${esc(i.amount)} ${esc(i.name)}${i.product_name && short(i.product_name).toLowerCase() !== i.name.toLowerCase() ? ` <span class="hint">(${esc(short(i.product_name))})</span>` : ""}</li>`)
+      .join("");
+    const miss = r.missing
+      .map((m, i) => `<li><label class="check"><input class="miss" type="checkbox" value="${esc(m.name)}" ${m.optional ? "" : "checked"}>
+        ❌ ${esc(m.amount)} ${esc(m.name)}${m.optional ? " <span class='hint'>(optional)</span>" : ""}</label></li>`)
+      .join("");
+    return `<div class="card">
+      <h2>${esc(r.title)}</h2>
+      ${r.why ? `<p>${esc(r.why)}</p>` : ""}
+      <p class="hint">${r.minutes ? `⏱ ${r.minutes} Min.` : ""}${r.servings ? ` · 🍽 ${r.servings} Portionen` : ""}</p>
+      ${ings ? `<h3>Aus dem Vorrat</h3><ul>${ings}</ul>` : ""}
+      ${miss ? `<h3>Fehlt</h3><ul>${miss}</ul><button data-r="cart">🛒 Angehaktes in den Picnic-Warenkorb</button>` : ""}
+      ${r.steps.length ? `<h3>Zubereitung</h3><ol>${r.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>` : ""}
+      <div class="acts">
+        ${r.source === "suggestion" ? `<button data-r="another">🔄 Was anderes</button>` : ""}
+        <button data-r="save">⭐ Merken</button>
+        <button data-r="cooked" class="primary">✅ Gekocht</button>
+      </div></div>`;
+  }
+
+  cookedHtml() {
+    if (!this.cooked) return "";
+    if (!this.cooked.length) return `<div class="card"><p>Keine Zutaten aus dem Vorrat zum Ausbuchen.</p></div>`;
+    const rows = this.cooked
+      .map((r, i) => `<div class="row"><b>${esc(short(r.name))}</b>
+        <div class="line"><select id="ck${i}">
+          <option value="consume" ${r.action === "consume" ? "selected" : ""}>aufgebraucht</option>
+          <option value="open" ${r.action === "open" ? "selected" : ""}>angebrochen</option>
+          <option value="none">nicht verwendet</option></select>
+        <input id="cka${i}" type="number" min="1" max="20" inputmode="numeric" value="${Math.max(1, Math.round(r.amount))}" title="Anzahl"></div></div>`)
+      .join("");
+    return `<div class="card"><h3>Was ist aufgebraucht?</h3>${rows}
+      <div class="acts"><button data-r="nocook">Abbrechen</button><button data-r="book" class="primary">Ausbuchen</button></div></div>`;
+  }
+
+  cookHtml() {
+    const favs = this.favorites.length
+      ? `<h3>⭐ Gemerkte Rezepte</h3>${this.favorites
+          .map((f) => `<div class="fav"><button class="link" data-fav="${f.id}">${esc(f.title)}</button><button class="x" data-del="${f.id}">✕</button></div>`)
+          .join("")}`
+      : "";
+    return `
+      <input id="wish" placeholder="Wunsch (optional), z. B. „mit Nudeln“ oder „schnell“">
+      <button id="suggest" class="primary wide">🍳 Was kann ich heute kochen?</button>
+      ${this.cookBusy ? `<div class="center"><div class="spinner"></div><p>${esc(this.cookBusy)}</p></div>` : ""}
+      ${this.cookError ? `<p class="err">⚠️ ${esc(this.cookError)}</p>` : ""}
+      ${this.cooked ? this.cookedHtml() : this.recipe && !this.cookBusy ? this.recipeHtml(this.recipe) : ""}
+      ${favs}`;
+  }
+
+  // ---------------------------------------------------------------- capture
+
   async onPhoto(ev) {
     const file = ev.target.files && ev.target.files[0];
     ev.target.value = "";
@@ -76,15 +442,21 @@ class PicnicGrocyReceipt extends HTMLElement {
     this.state = "reading";
     this.render();
     try {
-      const blob = await shrink(file);
       const form = new FormData();
-      form.append("image", blob, "bon.jpg");
+      form.append("image", await shrink(file), "foto.jpg");
       form.append("mode", this.mode);
-      this.receipt = await this.api("/receipt", { method: "POST", body: form });
-      this.receipt.items.forEach((it) => {
-        it.choice = it.skip ? "skip" : it.product_id ? String(it.product_id) : "new";
-      });
-      this.state = "review";
+      const result = await this.api("/receipt", { method: "POST", body: form });
+      if (this.mode === "recipe") {
+        this.check = result;
+        this.recipe = result.recipe;
+        this.state = "check";
+      } else {
+        this.receipt = result;
+        this.receipt.items.forEach((it) => {
+          it.choice = it.skip ? "skip" : it.product_id ? String(it.product_id) : "new";
+        });
+        this.state = "review";
+      }
     } catch (e) {
       this.state = "error";
       this.message = e.message;
@@ -128,15 +500,12 @@ class PicnicGrocyReceipt extends HTMLElement {
     this.render();
     try {
       this.result = await this.api(`/receipt/${r.receipt_id}/book`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(
-          this.mode === "shelf"
-            ? { location_id: r.location_id ? Number(r.location_id) : null, items }
-            : { store: r.store, date: r.date, items }
-        ),
+        json: this.mode === "shelf"
+          ? { location_id: r.location_id ? Number(r.location_id) : null, items }
+          : { store: r.store, date: r.date, items },
       });
       this.state = "done";
+      this.stock = null;
     } catch (e) {
       this.state = "error";
       this.message = e.message;
@@ -159,6 +528,7 @@ class PicnicGrocyReceipt extends HTMLElement {
     this.state = "start";
     this.receipt = null;
     this.result = null;
+    this.check = null;
     this.message = "";
     this.render();
   }
@@ -167,133 +537,234 @@ class PicnicGrocyReceipt extends HTMLElement {
     const opts = [
       `<option value="new" ${it.choice === "new" ? "selected" : ""}>➕ Neues Produkt anlegen</option>`,
       `<option value="skip" ${it.choice === "skip" ? "selected" : ""}>✖ Nicht einbuchen</option>`,
-      ...products.map(
-        (p) => `<option value="${p.id}" ${String(p.id) === it.choice ? "selected" : ""}>${esc(p.name)}</option>`
-      ),
+      ...products.map((p) => `<option value="${p.id}" ${String(p.id) === it.choice ? "selected" : ""}>${esc(p.name)}</option>`),
     ].join("");
     return `
       <div class="row ${it.choice === "skip" ? "skipped" : ""}" data-i="${i}">
         <div class="text">${esc(it.text || it.name)}</div>
         <select id="p${i}" class="product">${opts}</select>
         <div class="line">
-          <input id="n${i}" class="name" value="${esc(it.name)}" placeholder="Name für neues Produkt"
-            ${it.choice === "new" ? "" : "hidden"}>
+          <input id="n${i}" class="name" value="${esc(it.name)}" placeholder="Name für neues Produkt" ${it.choice === "new" ? "" : "hidden"}>
         </div>
         <div class="line">
-          ${
-            this.mode === "shelf"
-              ? `<label>Anzahl jetzt <input id="a${i}" type="number" min="0" max="99" inputmode="numeric" value="${it.amount}"></label>
-                 <label>laut Grocy <input value="${it.product_id ? Math.round(it.in_stock || 0) : "–"}" disabled></label>`
-              : `<label>Menge <input id="a${i}" type="number" min="1" max="99" inputmode="numeric" value="${it.amount}"></label>
-                 <label>€/Stück <input id="e${i}" inputmode="decimal" value="${euro(it.unit_price)}"></label>`
-          }
+          ${this.mode === "shelf"
+            ? `<label>Anzahl jetzt <input id="a${i}" type="number" min="0" max="99" inputmode="numeric" value="${it.amount}"></label>
+               <label>laut Vorrat <input value="${it.product_id ? Math.round(it.in_stock || 0) : "–"}" disabled></label>`
+            : `<label>Menge <input id="a${i}" type="number" min="1" max="99" inputmode="numeric" value="${it.amount}"></label>
+               <label>€/Stück <input id="e${i}" inputmode="decimal" value="${euro(it.unit_price)}"></label>`}
         </div>
       </div>`;
   }
 
-  render() {
-    if (!this._hass) return;
+  checkHtml() {
+    const c = this.check;
+    const icon = { have: "✅", low: "⚠️", missing: "❌" };
+    const rows = c.items
+      .map((it) => `<div class="row"><b>${icon[it.status]} ${esc(it.amount)} ${esc(it.name)}</b>
+        ${it.product_name ? `<div class="hint">im Vorrat: ${esc(short(it.product_name))}</div>` : ""}
+        ${it.substitute ? `<div>↪ Ersatz: <b>${esc(it.substitute.name)}</b></div>` : ""}
+        ${it.note ? `<div class="hint">${esc(it.note)}</div>` : ""}</div>`)
+      .join("");
+    const missing = c.recipe.missing;
+    return `<h2>${esc(c.recipe.title)}</h2>
+      <p class="hint">${c.items.filter((i) => i.status === "have").length} von ${c.items.length} Zutaten da${missing.length ? `, ${missing.length} fehlen ohne Ersatz` : ""}.</p>
+      ${rows}
+      <div class="acts">
+        ${missing.length ? `<button data-r="cartall">🛒 Fehlendes in den Warenkorb</button>` : ""}
+        <button data-r="cooked" class="primary">✅ Gekocht</button>
+      </div>
+      <button id="again">Anderes Rezept prüfen</button>`;
+  }
+
+  captureHtml() {
     const s = this.state;
-    let body = "";
     if (s === "start") {
-      body = `
-        <div class="center">
-          <label class="big">🧾 Kassenbon fotografieren
-            <input class="photo" data-mode="receipt" type="file" accept="image/*" capture="environment" hidden>
-          </label>
-          <p class="hint">Gekauftes einbuchen – Bon möglichst gerade und vollständig.</p>
-          <label class="big alt">🧊 Fach oder Regal fotografieren
-            <input class="photo" data-mode="shelf" type="file" accept="image/*" capture="environment" hidden>
-          </label>
-          <p class="hint">Inventur: Was zu sehen ist, wird gezählt und als Bestand übernommen.</p>
-          <label class="small">oder Foto aus der Galerie (Kassenbon)
-            <input class="photo" data-mode="receipt" type="file" accept="image/*" hidden>
-          </label>
-        </div>`;
-    } else if (s === "reading" || s === "booking") {
-      body = `<div class="center"><div class="spinner"></div>
-        <p>${s === "reading" ? (this.mode === "shelf" ? "Foto wird ausgewertet …" : "Bon wird gelesen …") + " das dauert ein paar Sekunden." : "Wird eingebucht …"}</p></div>`;
-    } else if (s === "error") {
-      body = `<div class="center"><p class="err">⚠️ ${esc(this.message)}</p>
-        <button id="again" class="primary">Nochmal</button></div>`;
-    } else if (s === "done") {
+      return `<div class="center">
+        <label class="big">🧾 Kassenbon fotografieren
+          <input class="photo" data-mode="receipt" type="file" accept="image/*" capture="environment" hidden></label>
+        <p class="hint">Gekauftes einbuchen – Bon möglichst gerade und vollständig.</p>
+        <label class="big alt">🧊 Fach oder Regal fotografieren
+          <input class="photo" data-mode="shelf" type="file" accept="image/*" capture="environment" hidden></label>
+        <p class="hint">Inventur: Was zu sehen ist, wird gezählt und als Bestand übernommen.</p>
+        <label class="big third">📖 Rezept prüfen
+          <input class="photo" data-mode="recipe" type="file" accept="image/*" hidden></label>
+        <p class="hint">Screenshot oder Foto der Zutatenliste (z. B. Thermomix) – was fehlt, und was passt als Ersatz?</p>
+        <label class="small">oder Kassenbon aus der Galerie
+          <input class="photo" data-mode="receipt" type="file" accept="image/*" hidden></label>
+      </div>`;
+    }
+    if (s === "reading" || s === "booking") {
+      const what = { shelf: "Foto wird ausgewertet …", recipe: "Rezept wird geprüft …", receipt: "Bon wird gelesen …" }[this.mode];
+      return `<div class="center"><div class="spinner"></div>
+        <p>${s === "reading" ? `${what} das dauert ein paar Sekunden.` : "Wird eingebucht …"}</p></div>`;
+    }
+    if (s === "error") {
+      return `<div class="center"><p class="err">⚠️ ${esc(this.message)}</p><button id="again" class="primary">Nochmal</button></div>`;
+    }
+    if (s === "check") return this.checkHtml();
+    if (s === "done") {
       const r = this.result;
       const n = r.booked.reduce((sum, b) => sum + b.amount, 0);
-      body = `<div class="center">
+      return `<div class="center">
         <p class="ok">✅ ${this.mode === "shelf" ? `${r.booked.length} Produkte im Bestand aktualisiert` : `${n} Artikel eingebucht`}${r.created.length ? `, ${r.created.length} neu angelegt` : ""}.</p>
         ${r.failed.length ? `<p class="err">Nicht geklappt: ${r.failed.map((f) => esc(f.name)).join(", ")}</p>` : ""}
         <button id="again" class="primary">${this.mode === "shelf" ? "Nächstes Fach" : "Nächster Bon"}</button></div>`;
-    } else if (s === "review") {
-      const r = this.receipt;
-      const sum = r.items.filter((it) => !it.skip).reduce((t, it) => t + (it.unit_price || 0) * it.amount, 0);
-      const shelf = this.mode === "shelf";
-      const head = shelf
-        ? `<div class="head"><label>Wo fotografiert? <select id="loc">
-             <option value="">– Lagerort wählen –</option>
-             ${(r.locations || []).map((l) => `<option value="${l.id}" ${String(l.id) === String(r.location_id || "") ? "selected" : ""}>${esc(l.name)}</option>`).join("")}
-           </select></label></div>
-           <p class="hint">${r.items.length} Produkte erkannt. Die Anzahl wird als Bestand übernommen –
-             was in einem anderen Fach noch liegt, dort mitzählen oder hier erhöhen.</p>`
-        : `<div class="head">
+    }
+    const r = this.receipt;
+    const sum = r.items.filter((it) => !it.skip).reduce((t, it) => t + (it.unit_price || 0) * it.amount, 0);
+    const shelf = this.mode === "shelf";
+    const head = shelf
+      ? `<div class="head"><label>Wo fotografiert? <select id="loc">
+           <option value="">– Lagerort wählen –</option>
+           ${(r.locations || []).map((l) => `<option value="${l.id}" ${String(l.id) === String(r.location_id || "") ? "selected" : ""}>${esc(l.name)}</option>`).join("")}
+         </select></label></div>
+         <p class="hint">${r.items.length} Produkte erkannt. Die Anzahl wird als Bestand übernommen –
+           was in einem anderen Fach noch liegt, dort mitzählen oder hier erhöhen.</p>`
+      : `<div class="head">
           <label>Geschäft <input id="store" value="${esc(r.store || "")}"></label>
           <label>Datum <input id="date" type="date" value="${esc(r.date || new Date().toISOString().slice(0, 10))}"></label>
         </div>
         <p class="hint">${r.items.length} Zeilen gelesen${r.total ? ` · Bon-Summe ${euro(r.total)} €, erkannt ${euro(sum)} €` : ""}.
           Prüfe vor allem die Zuordnung.</p>`;
-      body = `
-        ${head}
-        ${r.items.map((it, i) => this.rowHtml(it, i, r.products)).join("")}
-        <div class="actions">
-          <button id="discard">Verwerfen</button>
-          <button id="book" class="primary">${shelf ? "Bestand übernehmen" : "Einbuchen"}</button>
-        </div>`;
-    }
+    return `${head}
+      ${r.items.map((it, i) => this.rowHtml(it, i, r.products)).join("")}
+      <div class="actions sticky">
+        <button id="discard">Verwerfen</button>
+        <button id="book" class="primary">${shelf ? "Bestand übernehmen" : "Einbuchen"}</button>
+      </div>`;
+  }
 
+  // ---------------------------------------------------------------- render
+
+  render() {
+    if (!this._hass) return;
+    const body = this.tab === "pantry" ? this.pantryHtml() : this.tab === "cook" ? this.cookHtml() : this.captureHtml();
+    const tabBtn = (id, label) => `<button class="tab ${this.tab === id ? "on" : ""}" data-tab="${id}">${label}</button>`;
     this.shadowRoot.innerHTML = `
       <style>
         :host { display:block; background: var(--primary-background-color); min-height:100vh;
           color: var(--primary-text-color); font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
         .toolbar { display:flex; align-items:center; height:56px; padding:0 4px; gap:4px;
-          background: var(--app-header-background-color, var(--primary-color)); color: var(--app-header-text-color, #fff);
-          font-size:20px; }
-        .content { max-width:640px; margin:0 auto; padding:16px; }
-        .center { text-align:center; padding:32px 8px; }
-        .big { display:block; margin:24px auto 12px; padding:22px; border-radius:16px; font-size:22px; cursor:pointer;
+          background: var(--app-header-background-color, var(--primary-color)); color: var(--app-header-text-color, #fff); font-size:20px; }
+        .tabs { display:flex; background: var(--app-header-background-color, var(--primary-color)); position:sticky; top:0; z-index:2; }
+        .tab { flex:1; border:none; border-radius:0; background:transparent; color: var(--app-header-text-color, #fff);
+          opacity:.75; padding:12px 4px; font-size:16px; border-bottom:3px solid transparent; }
+        .tab.on { opacity:1; border-bottom-color: var(--app-header-text-color, #fff); font-weight:600; }
+        .content { max-width:760px; margin:0 auto; padding:12px 12px 90px; }
+        .center { text-align:center; padding:24px 8px; }
+        .big { display:block; margin:18px auto 8px; padding:20px; border-radius:16px; font-size:21px; cursor:pointer;
           background: var(--primary-color); color: var(--text-primary-color, #fff); }
         .big.alt { background: var(--accent-color, #ff9800); }
+        .big.third { background: #5c6bc0; }
         .small { display:inline-block; color: var(--primary-color); cursor:pointer; padding:8px; }
-        .head { display:flex; gap:12px; flex-wrap:wrap; }
-        .head label { flex:1 1 140px; }
+        .head { display:flex; gap:12px; flex-wrap:wrap; } .head label { flex:1 1 140px; }
         label { font-size:13px; color: var(--secondary-text-color); }
-        input, select { width:100%; box-sizing:border-box; font-size:16px; padding:8px; margin-top:4px;
-          border:1px solid var(--divider-color); border-radius:8px;
-          background: var(--card-background-color); color: var(--primary-text-color); }
-        .row { background: var(--card-background-color); border-radius:12px; padding:12px; margin:10px 0;
+        input, select { width:100%; box-sizing:border-box; font-size:16px; padding:9px; margin-top:4px;
+          border:1px solid var(--divider-color); border-radius:10px; background: var(--card-background-color); color: var(--primary-text-color); }
+        .row, .card { background: var(--card-background-color); border-radius:12px; padding:12px; margin:10px 0;
           box-shadow: var(--ha-card-box-shadow, 0 1px 3px rgba(0,0,0,.2)); }
         .row.skipped { opacity:.45; }
         .text { font-family: monospace; font-size:13px; color: var(--secondary-text-color); margin-bottom:6px; }
-        .line { display:flex; gap:10px; }
-        .line label { flex:1; }
+        .line { display:flex; gap:10px; } .line label, .line select { flex:1; } .line input[type=number] { width:80px; flex:0 0 80px; }
         .hint { color: var(--secondary-text-color); font-size:14px; }
-        .actions { display:flex; gap:12px; position:sticky; bottom:0; padding:12px 0;
-          background: var(--primary-background-color); }
-        button { flex:1; font-size:17px; padding:14px; border-radius:12px; border:1px solid var(--divider-color);
-          background: var(--card-background-color); color: var(--primary-text-color); cursor:pointer; }
+        h2 { margin:6px 0; font-size:21px; } h3 { margin:18px 0 6px; font-size:16px; }
+        .actions, .acts { display:flex; gap:10px; flex-wrap:wrap; margin-top:10px; }
+        .sticky { position:sticky; bottom:0; padding:12px 0; background: var(--primary-background-color); }
+        button, .btn { flex:1 1 auto; font-size:16px; padding:12px; border-radius:12px; border:1px solid var(--divider-color);
+          background: var(--card-background-color); color: var(--primary-text-color); cursor:pointer; text-align:center; }
         button.primary { background: var(--primary-color); color: var(--text-primary-color, #fff); border:none; }
+        .wide { display:block; width:100%; margin:10px 0; font-size:18px; padding:16px; }
         .err { color: var(--error-color, #c00); } .ok { font-size:18px; }
-        .spinner { width:42px; height:42px; margin:24px auto; border-radius:50%;
+        .red { color: var(--error-color, #d32f2f); font-weight:600; } .orange { color: #ef6c00; font-weight:600; }
+        .chips { display:flex; gap:8px; overflow-x:auto; padding:10px 0 4px; }
+        .chip { flex:0 0 auto; padding:7px 14px; border-radius:18px; font-size:14px; }
+        .chip.on { background: var(--primary-color); color: var(--text-primary-color, #fff); border-color: transparent; }
+        .grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap:10px; }
+        .tile { display:flex; flex-direction:column; align-items:stretch; padding:8px; border-radius:14px; text-align:left;
+          background: var(--card-background-color); box-shadow: var(--ha-card-box-shadow, 0 1px 3px rgba(0,0,0,.2)); }
+        .pic { height:78px; display:flex; align-items:center; justify-content:center; }
+        .pic img { max-width:100%; max-height:78px; object-fit:contain; border-radius:8px; }
+        .emoji { font-size:44px; } .big-emoji { font-size:90px; }
+        .tname { font-size:13px; line-height:1.25; margin-top:6px; height:2.5em; overflow:hidden; }
+        .tmeta { font-size:12px; color: var(--secondary-text-color); margin-top:2px; }
+        .tmeta span { display:block; }
+        .sheet-bg { position:fixed; inset:0; background: rgba(0,0,0,.45); z-index:10; display:flex; align-items:flex-end; justify-content:center; }
+        .sheet { background: var(--card-background-color); width:100%; max-width:560px; border-radius:18px 18px 0 0;
+          padding:16px; max-height:88vh; overflow:auto; }
+        .dpic { text-align:center; } .dpic img { max-height:180px; max-width:100%; object-fit:contain; }
+        .sheet .acts > * { flex:1 1 45%; }
+        .locsel { flex:1 1 100% !important; }
+        .fav { display:flex; gap:6px; } .fav .link { text-align:left; } .fav .x { flex:0 0 44px; }
+        ul, ol { padding-left:22px; margin:4px 0; } li { margin:3px 0; }
+        .check { color: var(--primary-text-color); font-size:15px; } .check input { width:auto; margin-right:6px; }
+        .toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); z-index:20; max-width:90%;
+          background: var(--primary-text-color); color: var(--primary-background-color); padding:12px 18px; border-radius:12px; font-size:15px; }
+        .spinner { width:42px; height:42px; margin:20px auto; border-radius:50%;
           border:4px solid var(--divider-color); border-top-color: var(--primary-color); animation: spin 1s linear infinite; }
         @keyframes spin { to { transform: rotate(360deg); } }
       </style>
       <div class="toolbar"><ha-menu-button></ha-menu-button><span>Kassenbon & Vorrat</span></div>
-      <div class="content">${body}</div>`;
+      <div class="tabs">${tabBtn("pantry", "🧺 Vorrat")}${tabBtn("cook", "🍳 Kochen")}${tabBtn("capture", "📷 Erfassen")}</div>
+      <div class="content">${body}</div>
+      ${this.tab === "pantry" ? this.detailHtml() : ""}
+      ${this.toastText ? `<div class="toast">${esc(this.toastText)}</div>` : ""}`;
+    this.bind();
+  }
 
+  bind() {
     const root = this.shadowRoot;
     const menu = root.querySelector("ha-menu-button");
     if (menu) {
       menu.hass = this._hass;
       menu.narrow = this._narrow;
     }
+    root.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => this.openTab(b.dataset.tab)));
+    // pantry
+    const search = root.querySelector("#search");
+    if (search) {
+      search.addEventListener("input", () => {
+        this.search = search.value;
+        root.querySelector("#list").innerHTML = this.listHtml();
+        this.bindTiles();
+      });
+    }
+    root.querySelectorAll("[data-loc]").forEach((b) =>
+      b.addEventListener("click", () => {
+        this.loc = b.dataset.loc;
+        this.render();
+      })
+    );
+    this.bindTiles();
+    root.querySelector("#sheetbg")?.addEventListener("click", (e) => {
+      if (e.target.id === "sheetbg") {
+        this.detail = null;
+        this.render();
+      }
+    });
+    root.querySelector("#close")?.addEventListener("click", () => {
+      this.detail = null;
+      this.render();
+    });
+    root.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", () => this.productAction(b.dataset.act)));
+    root.querySelector("#pmove")?.addEventListener("change", (e) => this.productAction("move", Number(e.target.value)));
+    root.querySelector("#ppic")?.addEventListener("change", (e) => this.productPhoto(e));
+    // cook
+    root.querySelector("#suggest")?.addEventListener("click", () => this.suggest(false));
+    root.querySelectorAll("[data-r]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const r = b.dataset.r;
+        if (r === "another") this.suggest(true);
+        else if (r === "nocook") {
+          this.cooked = null;
+          this.render();
+        } else if (r === "cartall") {
+          this.recipeAction("cart");
+        } else this.recipeAction(r);
+      })
+    );
+    root.querySelectorAll("[data-fav]").forEach((b) => b.addEventListener("click", () => this.favorite(b.dataset.fav, false)));
+    root.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", () => this.favorite(b.dataset.del, true)));
+    // capture
     root.querySelectorAll("input.photo").forEach((el) => el.addEventListener("change", (e) => this.onPhoto(e)));
     root.querySelector("#again")?.addEventListener("click", () => this.reset());
     root.querySelector("#book")?.addEventListener("click", () => this.book());
@@ -305,6 +776,16 @@ class PicnicGrocyReceipt extends HTMLElement {
         row.querySelector("input.name").hidden = sel.value !== "new";
       })
     );
+  }
+
+  bindTiles() {
+    this.shadowRoot.querySelectorAll(".tile").forEach((t) =>
+      t.addEventListener("click", () => {
+        this.detail = this.stock.products.find((p) => p.id === Number(t.dataset.id)) || null;
+        this.render();
+      })
+    );
+    this.loadPictures();
   }
 }
 

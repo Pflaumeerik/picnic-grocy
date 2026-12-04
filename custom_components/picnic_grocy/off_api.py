@@ -29,3 +29,25 @@ async def product_name(session: aiohttp.ClientSession, barcode: str) -> str | No
     if not name:
         return None
     return f"{brand} {name}" if brand and brand.lower() not in name.lower() else name
+
+
+async def product_image(session: aiohttp.ClientSession, barcode: str) -> bytes | None:
+    """Front picture of a product from Open Food Facts, or None."""
+    try:
+        async with session.get(
+            URL.format(code=barcode.strip()),
+            params={"fields": "image_front_small_url,image_front_url"},
+            headers=_HEADERS,
+            timeout=_TIMEOUT,
+        ) as resp:
+            if resp.status != 200:
+                return None
+            data = await resp.json(content_type=None)
+        product = (data or {}).get("product") or {}
+        url = product.get("image_front_small_url") or product.get("image_front_url")
+        if not url:
+            return None
+        async with session.get(url, headers=_HEADERS, timeout=_TIMEOUT) as resp:
+            return await resp.read() if resp.status == 200 else None
+    except (aiohttp.ClientError, TimeoutError, ValueError):
+        return None

@@ -65,6 +65,8 @@ class PicnicGrocyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.cart: Any = None  # CartCoordinator, set in async_setup_entry
         self.receipts: Any = None  # ReceiptManager, set in async_setup_entry
         self.forecast: Any = None  # ForecastCoordinator, set in async_setup_entry
+        self.pantry: Any = None  # PantryManager
+        self.recipes: Any = None  # RecipeManager
 
     @property
     def options(self) -> dict[str, Any]:
@@ -216,17 +218,23 @@ class PicnicGrocyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return result
 
     def estimate_later(self, product_ids: list[int]) -> None:
-        """Let the AI estimate best-before days for new products, in the background."""
-        if (
-            not product_ids
-            or not self.options.get(OPT_AI_BEST_BEFORE, True)
-            or not self.hass.states.async_entity_ids("ai_task")
-        ):
+        """New products: pictures, and AI best-before days and storage, in the background."""
+        if not product_ids:
             return
+        use_ai = self.options.get(OPT_AI_BEST_BEFORE, True) and bool(
+            self.hass.states.async_entity_ids("ai_task")
+        )
 
         async def _run() -> None:
             from .best_before import async_estimate  # noqa: PLC0415
 
+            if self.pantry is not None:
+                try:
+                    await self.pantry.async_fetch_pictures(product_ids)
+                except HomeAssistantError as err:
+                    _LOGGER.debug("Pictures for new products failed: %s", err)
+            if not use_ai:
+                return
             try:
                 await async_estimate(self, product_ids, fix_location=True)
             except HomeAssistantError as err:

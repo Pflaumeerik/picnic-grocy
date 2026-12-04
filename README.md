@@ -68,6 +68,16 @@ Tip (Android/iOS companion app): open the panel and add it to the home screen fo
 - **Freezer goods (0.7.0):** the same AI call also says where a product belongs. New products that are frozen goods move to the freezer location (Grocy location with "is freezer" or named Tiefkühler/Gefrier…), stock included; chilled goods move from the general location to the fridge. Existing products: `estimate_best_before` with `fix_location: true`.
 - Option **"AI for receipts and best-before dates"** picks the AI Task entity (e.g. Gemini or Anthropic Claude); empty = HA's default.
 
+## Pantry, recipes and recipe check (since 0.9.0)
+
+The panel **"Kassenbon & Vorrat"** has three tabs:
+
+- **🧺 Vorrat** – everything in stock as tiles with picture, by location, "expiring soon" first, with search. Tap a product: −1 used, thrown away (booked as spoiled), add to Picnic cart, take a photo, change location, +1. Pictures come from Picnic and Open Food Facts and are stored in Grocy (`picnic_grocy.fetch_pictures`); without a picture a fitting emoji is shown. Deep link: `/kassenbon#vorrat`.
+- **🍳 Kochen** – the AI suggests one dish from what is at home (expiring first; household size, preferences and weekday time from the options), "something else", ⭐ save as favourite, missing items into the Picnic cart, **✅ Gekocht** with a list to confirm what was used up or opened.
+- **📷 Erfassen** – receipt, shelf photo and **📖 recipe check**: a screenshot or photo of an ingredient list (e.g. Thermomix/Cookidoo) is compared with the stock; missing items get substitutes from the pantry.
+
+Voice (sentence triggers in an automation): `picnic_grocy.suggest_recipe` returns `speech` for the satellite; `recipe_answer` handles the follow-up "ja"/"nein" (missing items into the cart, or book after cooking), `recipe_cooked` prepares the booking.
+
 ## Options
 
 Auto import · dry run · create unknown products · match by exact name · storage location and quantity unit for new products · default due days for fresh and long-life products · keywords to skip (default: `Pfand, Tüte, Tasche`).
@@ -112,6 +122,8 @@ Lieferungen, die es beim Einrichten schon gab, werden nicht automatisch importie
 **KI-Haltbarkeit und „Geht bald aus“ (ab 0.6.0):** Neue Produkte bekommen eine von der KI geschätzte Haltbarkeit statt pauschal 7/180 Tage; `picnic_grocy.estimate_best_before` korrigiert vorhandene Produkte und deren geschätzte Bestandsdaten. Der Sensor „Geht bald aus“ lernt aus dem Grocy-Journal, wie schnell ihr etwas verbraucht, und kann knappe Produkte auf eine To-do-Liste setzen. In den Optionen lässt sich die KI wählen (z. B. Gemini oder Claude). Ab 0.7.0 erkennt die KI auch Tiefkühlware und verschiebt sie samt Bestand in den Tiefkühler.
 
 **Inventur per Foto (ab 0.8.0):** Auf der Seite „Kassenbon & Vorrat“ ein Kühlschrankfach oder Regal fotografieren; die KI zählt die Produkte, ihr prüft, wählt den Lagerort und übernehmt die Anzahl als Bestand.
+
+**Vorrat, Kochen, Rezept prüfen (ab 0.9.0):** Die Seite „Kassenbon & Vorrat“ hat drei Reiter: Vorrat mit Bildern (nach Lagerort, bald Ablaufendes zuerst, Suche, Aktionen je Produkt), Kochen (KI-Vorschlag aus dem Vorrat, gemerkte Rezepte, Fehlendes in den Picnic-Warenkorb, „Gekocht“ zum Ausbuchen) und Erfassen (Kassenbon, Regal, Rezept prüfen mit Ersatzvorschlägen). Für den Satelliten gibt es `suggest_recipe`, `recipe_answer` und `recipe_cooked`.
 
 **Grocy-App in HA:** Adresse `http://a0d7b954-grocy`. Die App liefert ihre API nur aus, wenn in ihren Netzwerk-Einstellungen ein Port eingetragen ist (z. B. `9192`).
 

@@ -130,3 +130,54 @@ get_forecast:
       selector:
         config_entry:
           integration: picnic_grocy
+fetch_pictures:
+  fields:
+    product_ids:
+      required: false
+      selector:
+        object:
+    force:
+      required: false
+      default: false
+      selector:
+        boolean:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: picnic_grocy
+suggest_recipe:
+  fields:
+    wish:
+      required: false
+      example: "mit Nudeln"
+      selector:
+        text:
+    another:
+      required: false
+      default: false
+      selector:
+        boolean:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: picnic_grocy
+recipe_answer:
+  fields:
+    answer:
+      required: true
+      selector:
+        boolean:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: picnic_grocy
+recipe_cooked:
+  fields:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: picnic_grocy

@@ -18,6 +18,7 @@ DELIVERY = {
                         {
                             "id": "s100",
                             "name": "Milch 3,5%",
+                            "image_ids": ["img100"],
                             "unit_quantity": "1 Liter",
                             "perishable": True,
                             "decorators": [{"type": "QUANTITY", "quantity": 2}],
@@ -71,6 +72,9 @@ class FakeGrocy:
         self.entries: dict[int, list[dict[str, Any]]] = {}
         self.updated_entries: dict[int, dict[str, Any]] = {}
         self.inventoried: dict[int, dict[str, Any]] = {}
+        self.consumed: list[tuple[int, float, bool]] = []
+        self.opened: list[int] = []
+        self.pictures: dict[str, bytes] = {}
 
     async def system_info(self):
         return {"grocy_version": {"Version": "4.7.1"}}
@@ -86,6 +90,18 @@ class FakeGrocy:
 
     async def products(self):
         return list(self.prods.values())
+
+    async def consume(self, product_id, amount, spoiled=False):
+        self.consumed.append((product_id, amount, spoiled))
+
+    async def open_product(self, product_id, amount=1):
+        self.opened.append(product_id)
+
+    async def upload_picture(self, file_name, data):
+        self.pictures[file_name] = data
+
+    async def picture(self, file_name, width=300):
+        return (self.pictures[file_name], "image/jpeg") if file_name in self.pictures else None
 
     async def inventory(self, product_id, fields):
         self.inventoried[product_id] = fields
@@ -192,6 +208,9 @@ class FakePicnic:
         else:
             del self.cart[product_id]
         return self._cart()
+
+    async def image(self, image_id):
+        return b"png-" + image_id.encode()
 
     async def article_id_by_gtin(self, gtin):
         return self.gtins.get(gtin)

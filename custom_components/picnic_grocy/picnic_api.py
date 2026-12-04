@@ -56,6 +56,7 @@ class PicnicArticle:
     perishable: bool | None
     decorators: list[dict[str, Any]] = field(default_factory=list)
     raw_lines: list[dict[str, Any]] = field(default_factory=list)
+    image_id: str | None = None
 
     @property
     def price_per_unit(self) -> float | None:
@@ -179,6 +180,17 @@ class PicnicClient:
         """Full delivery with orders → lines → articles."""
         return await self._request("GET", f"/deliveries/{delivery_id}")
 
+    async def image(self, image_id: str) -> bytes | None:
+        """Product picture (PNG) from Picnic's image CDN."""
+        url = IMAGE_URL.format(country=self._country, image_id=image_id)
+        try:
+            async with self._session.get(url, timeout=_TIMEOUT) as resp:
+                if resp.status != 200:
+                    return None
+                return await resp.read()
+        except aiohttp.ClientError:
+            return None
+
     async def article_id_by_gtin(self, gtin: str, max_redirects: int = 6) -> str | None:
         """Picnic article ID for a barcode (EAN/GTIN), or None if Picnic doesn't know it.
 
@@ -283,8 +295,19 @@ def parse_articles(delivery: dict[str, Any]) -> list[PicnicArticle]:
                     perishable=art.get("perishable"),
                     decorators=list(decorators),
                     raw_lines=[_slim(line)],
+                    image_id=_image_id(art),
                 )
     return list(merged.values())
+
+
+IMAGE_URL = "https://storefront-prod.{country}.picnicinternational.com/static/images/{image_id}/medium.png"
+
+
+def _image_id(art: dict[str, Any]) -> str | None:
+    ids = art.get("image_ids") or []
+    if isinstance(ids, list) and ids:
+        return str(ids[0])
+    return str(art["image_id"]) if art.get("image_id") else None
 
 
 def parse_cart(cart: dict[str, Any]) -> dict[str, Any]:

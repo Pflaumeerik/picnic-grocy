@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 from typing import Any
 from urllib.parse import quote
 
@@ -124,6 +125,47 @@ class GrocyClient:
     async def stock_log(self) -> list[dict[str, Any]]:
         """Stock journal (consume, purchase, …), oldest first."""
         return await self._request("GET", "/objects/stock_log") or []
+
+    async def consume(self, product_id: int, amount: float, spoiled: bool = False) -> None:
+        await self._request(
+            "POST",
+            f"/stock/products/{product_id}/consume",
+            {"amount": amount, "spoiled": spoiled, "transaction_type": "consume"},
+        )
+
+    async def open_product(self, product_id: int, amount: float = 1) -> None:
+        await self._request("POST", f"/stock/products/{product_id}/open", {"amount": amount})
+
+    async def upload_picture(self, file_name: str, data: bytes) -> None:
+        """Store a product picture in Grocy's file storage (group productpictures)."""
+        encoded = base64.b64encode(file_name.encode()).decode()
+        try:
+            async with self._session.put(
+                f"{self._base}/api/files/productpictures/{encoded}",
+                data=data,
+                headers={**self._headers, "Content-Type": "application/octet-stream"},
+                timeout=_TIMEOUT,
+            ) as resp:
+                if resp.status >= 400:
+                    raise GrocyError(f"HTTP {resp.status}: {await resp.text()}")
+        except aiohttp.ClientError as err:
+            raise GrocyError(f"Connection error: {err}") from err
+
+    async def picture(self, file_name: str, width: int = 300) -> tuple[bytes, str] | None:
+        """A product picture, scaled by Grocy; None if missing."""
+        encoded = base64.b64encode(file_name.encode()).decode()
+        try:
+            async with self._session.get(
+                f"{self._base}/api/files/productpictures/{encoded}",
+                params={"force_serve_as": "picture", "best_fit_width": str(width)},
+                headers={k: v for k, v in self._headers.items() if k != "Content-Type"},
+                timeout=_TIMEOUT,
+            ) as resp:
+                if resp.status != 200:
+                    return None
+                return await resp.read(), resp.headers.get("Content-Type", "image/jpeg")
+        except aiohttp.ClientError as err:
+            raise GrocyError(f"Connection error: {err}") from err
 
     async def inventory(self, product_id: int, fields: dict[str, Any]) -> None:
         """Set the stock of a product to new_amount (Grocy books the difference)."""

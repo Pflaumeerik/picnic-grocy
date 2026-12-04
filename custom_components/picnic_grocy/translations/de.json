@@ -72,7 +72,10 @@
           "ai_task_entity": "KI für Kassenbons und Haltbarkeit",
           "ai_best_before": "Haltbarkeit neuer Produkte von der KI schätzen lassen",
           "forecast_days": "„Geht bald aus“: so viele Tage im Voraus warnen",
-          "forecast_todo": "Knappe Produkte auf diese To-do-Liste setzen (optional)"
+          "forecast_todo": "Knappe Produkte auf diese To-do-Liste setzen (optional)",
+          "persons": "Haushalt: Personen",
+          "food_preferences": "Vorlieben beim Essen",
+          "weekday_minutes": "Max. Kochzeit werktags (Minuten)"
         },
         "data_description": {
           "dry_run": "Eingeschaltet lassen, bis ein Probeimport passt.",
@@ -83,7 +86,8 @@
           "daily_time": "Einmal täglich wird zu dieser Uhrzeit bei Picnic nachgefragt.",
           "delivery_sensor": "„Lieferzeit der letzten Bestellung“ der Picnic-Integration. Ändert er sich, wird in den folgenden Stunden mehrmals nach der Lieferung geschaut. Leer = automatisch gefunden.",
           "ai_task_entity": "Leer = Standard-KI von Home Assistant.",
-          "forecast_days": "Gelernt aus eurem Verbrauch (mindestens 3 Ausbuchungen in 60 Tagen)."
+          "forecast_days": "Gelernt aus eurem Verbrauch (mindestens 3 Ausbuchungen in 60 Tagen).",
+          "food_preferences": "Z. B. „gemischt, oft vegetarisch, Kinder mögen keine Pilze“. Fließt in die Rezeptvorschläge ein."
         }
       }
     }
@@ -241,6 +245,66 @@
     "get_forecast": {
       "name": "„Geht bald aus“ abrufen",
       "description": "Berechnet neu, welche Produkte bald ausgehen, und gibt sie zurück.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Konto",
+          "description": "Nur bei mehreren Picnic-Konten nötig."
+        }
+      }
+    },
+    "fetch_pictures": {
+      "name": "Produktbilder holen",
+      "description": "Speichert Bilder von Picnic und Open Food Facts in Grocy für Produkte ohne Bild.",
+      "fields": {
+        "product_ids": {
+          "name": "Produkt-IDs",
+          "description": "Nur diese Produkte. Leer = alle ohne Bild."
+        },
+        "force": {
+          "name": "Vorhandene ersetzen",
+          "description": "Auch schon vorhandene Bilder ersetzen."
+        },
+        "config_entry_id": {
+          "name": "Konto",
+          "description": "Nur bei mehreren Picnic-Konten nötig."
+        }
+      }
+    },
+    "suggest_recipe": {
+      "name": "Rezept vorschlagen",
+      "description": "Die KI schlägt ein Gericht aus dem Vorrat vor (was bald abläuft zuerst). Gibt Rezept und gesprochene Antwort zurück.",
+      "fields": {
+        "wish": {
+          "name": "Wunsch",
+          "description": "Optional, z. B. „mit Nudeln“ oder „schnell“."
+        },
+        "another": {
+          "name": "Etwas anderes",
+          "description": "Gerichte der letzten Stunden nicht noch einmal vorschlagen."
+        },
+        "config_entry_id": {
+          "name": "Konto",
+          "description": "Nur bei mehreren Picnic-Konten nötig."
+        }
+      }
+    },
+    "recipe_answer": {
+      "name": "Letzte Frage beantworten",
+      "description": "Ja/Nein auf die letzte gesprochene Frage (Fehlendes in den Warenkorb, nach dem Kochen ausbuchen).",
+      "fields": {
+        "answer": {
+          "name": "Ja",
+          "description": "An = ja, aus = nein."
+        },
+        "config_entry_id": {
+          "name": "Konto",
+          "description": "Nur bei mehreren Picnic-Konten nötig."
+        }
+      }
+    },
+    "recipe_cooked": {
+      "name": "Gekocht",
+      "description": "Bereitet vor, was nach dem Kochen des aktuellen Rezepts ausgebucht wird, und fragt nach.",
       "fields": {
         "config_entry_id": {
           "name": "Konto",

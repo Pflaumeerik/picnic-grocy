@@ -72,7 +72,10 @@
           "ai_task_entity": "AI for receipts and best-before dates",
           "ai_best_before": "Let the AI estimate best-before days of new products",
           "forecast_days": "Running low: warn this many days ahead",
-          "forecast_todo": "Put running-low products on this to-do list (optional)"
+          "forecast_todo": "Put running-low products on this to-do list (optional)",
+          "persons": "Household: persons",
+          "food_preferences": "Food preferences",
+          "weekday_minutes": "Max. cooking time on weekdays (minutes)"
         },
         "data_description": {
           "dry_run": "Leave on until a test import looks right.",
@@ -83,7 +86,8 @@
           "daily_time": "Picnic is asked once a day at this time.",
           "delivery_sensor": "'Last order delivery time' of the Picnic integration. When it changes, the delivery is checked a few times over the next hours. Empty = found automatically.",
           "ai_task_entity": "Empty = Home Assistant's default AI Task entity.",
-          "forecast_days": "Learned from how fast you use things (at least 3 'used up' bookings in 60 days)."
+          "forecast_days": "Learned from how fast you use things (at least 3 'used up' bookings in 60 days).",
+          "food_preferences": "E.g. 'mixed, often vegetarian, kids don't like mushrooms'. Used for recipe ideas."
         }
       }
     }
@@ -241,6 +245,66 @@
     "get_forecast": {
       "name": "Get running-low forecast",
       "description": "Recalculates which products run out soon and returns them.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Only needed with several Picnic accounts."
+        }
+      }
+    },
+    "fetch_pictures": {
+      "name": "Fetch product pictures",
+      "description": "Stores pictures from Picnic and Open Food Facts in Grocy for products without one.",
+      "fields": {
+        "product_ids": {
+          "name": "Product IDs",
+          "description": "Only these products. Empty = all without picture."
+        },
+        "force": {
+          "name": "Replace existing",
+          "description": "Also replace pictures that already exist."
+        },
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Only needed with several Picnic accounts."
+        }
+      }
+    },
+    "suggest_recipe": {
+      "name": "Suggest a recipe",
+      "description": "AI suggests one dish from what is at home (expiring first). Returns the recipe and a spoken answer.",
+      "fields": {
+        "wish": {
+          "name": "Wish",
+          "description": "Optional, e.g. 'with pasta' or 'quick'."
+        },
+        "another": {
+          "name": "Something else",
+          "description": "Avoid the dishes suggested in the last hours."
+        },
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Only needed with several Picnic accounts."
+        }
+      }
+    },
+    "recipe_answer": {
+      "name": "Answer the last question",
+      "description": "Yes/no to the last spoken question (put missing items in the cart, book after cooking).",
+      "fields": {
+        "answer": {
+          "name": "Yes",
+          "description": "On = yes, off = no."
+        },
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Only needed with several Picnic accounts."
+        }
+      }
+    },
+    "recipe_cooked": {
+      "name": "Cooked",
+      "description": "Prepares what to book after cooking the current recipe and asks for confirmation.",
       "fields": {
         "config_entry_id": {
           "name": "Account",

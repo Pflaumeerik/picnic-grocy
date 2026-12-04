@@ -55,8 +55,11 @@ from .const import (
     OPT_DELIVERY_SENSOR,
     OPT_DRY_RUN,
     OPT_FRESH_GROUP_ID,
+    OPT_FOOD_PREFS,
     OPT_FORECAST_DAYS,
     OPT_FORECAST_TODO,
+    OPT_PERSONS,
+    OPT_WEEKDAY_MINUTES,
     OPT_FRESH_KEYWORDS,
     OPT_LOCATION_CHILLED_ID,
     OPT_LOCATION_ID,
@@ -362,6 +365,15 @@ class PicnicGrocyOptionsFlow(OptionsFlow):
                     OPT_FORECAST_TODO,
                     description={"suggested_value": current.get(OPT_FORECAST_TODO)},
                 ): EntitySelector(EntitySelectorConfig(domain="todo")),
+                vol.Required(OPT_PERSONS, default=current[OPT_PERSONS]): NumberSelector(
+                    NumberSelectorConfig(min=1, max=12, step=1, mode=NumberSelectorMode.BOX)
+                ),
+                vol.Optional(OPT_FOOD_PREFS, default=current[OPT_FOOD_PREFS]): str,
+                vol.Required(
+                    OPT_WEEKDAY_MINUTES, default=current[OPT_WEEKDAY_MINUTES]
+                ): NumberSelector(
+                    NumberSelectorConfig(min=10, max=180, step=5, mode=NumberSelectorMode.BOX)
+                ),
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema)

@@ -33,6 +33,13 @@ def _manager(hass: HomeAssistant):
     raise HomeAssistantError("Picnic → Grocy ist nicht geladen")
 
 
+def _coord(hass: HomeAssistant):
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if entry.state is ConfigEntryState.LOADED:
+            return entry.runtime_data
+    raise HomeAssistantError("Picnic → Grocy ist nicht geladen")
+
+
 def _error(err: Exception) -> web.Response:
     return web.json_response({"message": str(err)}, status=HTTPStatus.BAD_REQUEST)
 
@@ -103,6 +110,113 @@ class ReceiptActionView(HomeAssistantView):
         return self.json_message("Unknown action", HTTPStatus.NOT_FOUND)
 
 
+class StockView(HomeAssistantView):
+    """Everything in stock, for the pantry tab."""
+
+    url = f"/api/{DOMAIN}/stock"
+    name = f"api:{DOMAIN}:stock"
+
+    async def get(self, request: web.Request) -> web.Response:
+        try:
+            return self.json(await _coord(request.app["hass"]).pantry.async_stock())
+        except HomeAssistantError as err:
+            return _error(err)
+
+
+class ProductActionView(HomeAssistantView):
+    """consume / spoil / add / open / move / cart / picture for one product."""
+
+    url = f"/api/{DOMAIN}/product/{{product_id}}/{{action}}"
+    name = f"api:{DOMAIN}:product:action"
+
+    async def post(self, request: web.Request, product_id: str, action: str) -> web.Response:
+        pantry = _coord(request.app["hass"]).pantry
+        try:
+            pid = int(product_id)
+            if action == "picture":
+                reader = await request.multipart()
+                data = b""
+                async for part in reader:
+                    if part.name == "image":
+                        data = bytes(await part.read(decode=False))
+                await pantry.async_set_picture(pid, data)
+                return self.json({"ok": True})
+            body: dict[str, Any] = {}
+            if request.can_read_body:
+                body = await request.json()
+            return self.json(await pantry.async_action(pid, action, body.get("value")))
+        except (HomeAssistantError, ValueError) as err:
+            return _error(err)
+
+
+class PictureView(HomeAssistantView):
+    """Product picture from Grocy (the panel fetches it with its auth token)."""
+
+    url = f"/api/{DOMAIN}/picture/{{product_id}}"
+    name = f"api:{DOMAIN}:picture"
+
+    async def get(self, request: web.Request, product_id: str) -> web.Response:
+        try:
+            result = await _coord(request.app["hass"]).pantry.async_picture(int(product_id))
+        except (HomeAssistantError, ValueError):
+            result = None
+        if not result:
+            return web.Response(status=HTTPStatus.NOT_FOUND)
+        data, content_type = result
+        return web.Response(
+            body=data, content_type=content_type.split(";")[0],
+            headers={"Cache-Control": "private, max-age=86400"},
+        )
+
+
+class RecipeView(HomeAssistantView):
+    """suggest / save / cart / cooked / book_cooked / favorites / load / delete."""
+
+    url = f"/api/{DOMAIN}/recipe/{{action}}"
+    name = f"api:{DOMAIN}:recipe"
+
+    async def get(self, request: web.Request, action: str) -> web.Response:
+        recipes = _coord(request.app["hass"]).recipes
+        if action == "favorites":
+            return self.json(recipes.favorites)
+        if action == "current":
+            return self.json(recipes.current or {})
+        return self.json_message("Unknown action", HTTPStatus.NOT_FOUND)
+
+    async def post(self, request: web.Request, action: str) -> web.Response:
+        recipes = _coord(request.app["hass"]).recipes
+        body: dict[str, Any] = {}
+        if request.can_read_body:
+            try:
+                body = await request.json()
+            except ValueError:
+                body = {}
+        try:
+            if action == "suggest":
+                return self.json(
+                    await recipes.async_suggest(body.get("wish") or None, bool(body.get("another")))
+                )
+            if action == "save":
+                return self.json(await recipes.async_save_current())
+            if action == "cart":
+                return self.json(await recipes.async_missing_to_cart(body.get("names")))
+            if action == "cooked":
+                return self.json(recipes.cooked_proposal())
+            if action == "book_cooked":
+                return self.json(await recipes.async_book_cooked(body.get("rows") or []))
+            if action == "load":
+                return self.json(recipes.load_favorite(str(body.get("id"))))
+            if action == "delete":
+                await recipes.async_delete_favorite(str(body.get("id")))
+                return self.json({"ok": True})
+        except HomeAssistantError as err:
+            return _error(err)
+        except Exception as err:  # AI errors: show them in the panel
+            _LOGGER.exception("Recipe action %s failed", action)
+            return _error(err)
+        return self.json_message("Unknown action", HTTPStatus.NOT_FOUND)
+
+
 async def async_register(hass: HomeAssistant) -> None:
     """Register views, static files and the sidebar panel (once)."""
     if getattr(hass, "http", None) is None or "frontend" not in hass.config.components:
@@ -113,6 +227,10 @@ async def async_register(hass: HomeAssistant) -> None:
         hass.http.register_view(ProductsView())
         hass.http.register_view(ReceiptUploadView())
         hass.http.register_view(ReceiptActionView())
+        hass.http.register_view(StockView())
+        hass.http.register_view(ProductActionView())
+        hass.http.register_view(PictureView())
+        hass.http.register_view(RecipeView())
         await hass.http.async_register_static_paths(
             [StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "frontend"), False)]
         )
@@ -125,7 +243,7 @@ async def async_register(hass: HomeAssistant) -> None:
         webcomponent_name=PANEL_ELEMENT,
         sidebar_title="Kassenbon & Vorrat",
         sidebar_icon="mdi:receipt-text-outline",
-        module_url=f"{STATIC_URL}/receipt-panel.js?v=0.8.0",
+        module_url=f"{STATIC_URL}/receipt-panel.js?v=0.9.0",
         require_admin=False,
     )
 

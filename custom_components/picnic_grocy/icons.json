@@ -20,6 +20,18 @@
     },
     "get_forecast": {
       "service": "mdi:basket-clock"
+    },
+    "fetch_pictures": {
+      "service": "mdi:image-multiple"
+    },
+    "suggest_recipe": {
+      "service": "mdi:chef-hat"
+    },
+    "recipe_answer": {
+      "service": "mdi:message-reply-text"
+    },
+    "recipe_cooked": {
+      "service": "mdi:pot-steam"
     }
   }
 }

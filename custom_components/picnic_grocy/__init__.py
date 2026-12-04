@@ -21,6 +21,8 @@ from .best_before import async_estimate
 from .cart import CartCoordinator
 from .const import (
     ATTR_AMOUNT,
+    ATTR_ANOTHER,
+    ATTR_ANSWER,
     ATTR_ASSIGN,
     ATTR_BARCODE,
     ATTR_CONFIG_ENTRY_ID,
@@ -28,11 +30,13 @@ from .const import (
     ATTR_DELIVERY_ID,
     ATTR_DRY_RUN,
     ATTR_FIX_LOCATION,
+    ATTR_FORCE,
     ATTR_ONLY_DEFAULTS,
     ATTR_PICNIC_ID,
     ATTR_PRODUCT,
     ATTR_PRODUCT_IDS,
     ATTR_UPDATE_STOCK,
+    ATTR_WISH,
     CONF_AUTH_TOKEN,
     CONF_COUNTRY,
     CONF_GROCY_API_KEY,
@@ -40,17 +44,23 @@ from .const import (
     DOMAIN,
     SERVICE_ADD_TO_CART,
     SERVICE_ESTIMATE_BEST_BEFORE,
+    SERVICE_FETCH_PICTURES,
     SERVICE_GET_FORECAST,
     SERVICE_GET_CART,
     SERVICE_IMPORT_DELIVERY,
     SERVICE_LOOKUP_BARCODE,
+    SERVICE_RECIPE_ANSWER,
+    SERVICE_RECIPE_COOKED,
     SERVICE_REMOVE_FROM_CART,
+    SERVICE_SUGGEST_RECIPE,
 )
 from .coordinator import PicnicGrocyCoordinator
 from .forecast import ForecastCoordinator
 from .grocy_api import GrocyClient
 from .picnic_api import PicnicClient
+from .pantry import PantryManager
 from .receipt import ReceiptManager
+from .recipes import RecipeManager
 from .receipt_http import async_register as async_register_receipt_http
 from .receipt_http import async_unregister_panel
 from .scheduler import ImportScheduler
@@ -102,6 +112,23 @@ ESTIMATE_SCHEMA = vol.Schema(
         vol.Optional(ATTR_UPDATE_STOCK, default=True): cv.boolean,
         vol.Optional(ATTR_FIX_LOCATION, default=False): cv.boolean,
     }
+)
+PICTURES_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+        vol.Optional(ATTR_PRODUCT_IDS): vol.All(cv.ensure_list, [vol.Coerce(int)]),
+        vol.Optional(ATTR_FORCE, default=False): cv.boolean,
+    }
+)
+SUGGEST_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+        vol.Optional(ATTR_WISH): cv.string,
+        vol.Optional(ATTR_ANOTHER, default=False): cv.boolean,
+    }
+)
+ANSWER_SCHEMA = vol.Schema(
+    {vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string, vol.Required(ATTR_ANSWER): cv.boolean}
 )
 LOOKUP_SCHEMA = vol.Schema(
     {
@@ -183,6 +210,23 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             raise HomeAssistantError(str(fc.last_exception))
         return fc.data
 
+    async def _pictures(call: ServiceCall) -> ServiceResponse:
+        return await _coordinator(hass, call).pantry.async_fetch_pictures(
+            call.data.get(ATTR_PRODUCT_IDS), call.data[ATTR_FORCE]
+        )
+
+    async def _suggest(call: ServiceCall) -> ServiceResponse:
+        return await _coordinator(hass, call).recipes.async_voice_suggest(
+            call.data[ATTR_ANOTHER], call.data.get(ATTR_WISH)
+        )
+
+    async def _answer(call: ServiceCall) -> ServiceResponse:
+        return {"speech": await _coordinator(hass, call).recipes.async_answer(call.data[ATTR_ANSWER])}
+
+    async def _cooked(call: ServiceCall) -> ServiceResponse:
+        recipes = _coordinator(hass, call).recipes
+        return {"speech": recipes.speech_cooked(), "rows": recipes.cooked_proposal()}
+
     for name, handler, schema, response in (
         (SERVICE_ADD_TO_CART, _add, CART_ADD_SCHEMA, SupportsResponse.OPTIONAL),
         (SERVICE_REMOVE_FROM_CART, _remove, CART_REMOVE_SCHEMA, SupportsResponse.OPTIONAL),
@@ -190,6 +234,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         (SERVICE_LOOKUP_BARCODE, _lookup, LOOKUP_SCHEMA, SupportsResponse.ONLY),
         (SERVICE_ESTIMATE_BEST_BEFORE, _estimate, ESTIMATE_SCHEMA, SupportsResponse.OPTIONAL),
         (SERVICE_GET_FORECAST, _forecast, CART_GET_SCHEMA, SupportsResponse.ONLY),
+        (SERVICE_FETCH_PICTURES, _pictures, PICTURES_SCHEMA, SupportsResponse.OPTIONAL),
+        (SERVICE_SUGGEST_RECIPE, _suggest, SUGGEST_SCHEMA, SupportsResponse.ONLY),
+        (SERVICE_RECIPE_ANSWER, _answer, ANSWER_SCHEMA, SupportsResponse.ONLY),
+        (SERVICE_RECIPE_COOKED, _cooked, CART_GET_SCHEMA, SupportsResponse.ONLY),
     ):
         hass.services.async_register(
             DOMAIN, name, handler, schema=schema, supports_response=response
@@ -218,6 +266,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: PicnicGrocyConfigEntry) 
         hass, entry, grocy, lambda: coordinator.options
     )
     await coordinator.forecast.async_refresh()
+    coordinator.pantry = PantryManager(coordinator)
+    coordinator.recipes = RecipeManager(coordinator)
+    await coordinator.recipes.async_load()
     coordinator.receipts = ReceiptManager(hass, coordinator)
     await coordinator.receipts.async_cleanup()
     entry.runtime_data = coordinator

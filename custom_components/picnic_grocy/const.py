@@ -38,6 +38,9 @@ OPT_AI_ENTITY: Final = "ai_task_entity"
 OPT_AI_BEST_BEFORE: Final = "ai_best_before"
 OPT_FORECAST_DAYS: Final = "forecast_days"
 OPT_FORECAST_TODO: Final = "forecast_todo"
+OPT_PERSONS: Final = "persons"
+OPT_FOOD_PREFS: Final = "food_preferences"
+OPT_WEEKDAY_MINUTES: Final = "weekday_minutes"
 
 DEFAULT_OPTIONS: Final = {
     OPT_AUTO_IMPORT: True,
@@ -50,6 +53,9 @@ DEFAULT_OPTIONS: Final = {
     OPT_DAILY_TIME: DEFAULT_DAILY_TIME,
     OPT_AI_BEST_BEFORE: True,
     OPT_FORECAST_DAYS: 4,
+    OPT_PERSONS: 4,
+    OPT_FOOD_PREFS: "gemischte Küche, gern auch vegetarisch",
+    OPT_WEEKDAY_MINUTES: 30,
     OPT_FRESH_KEYWORDS: (
         "Tomate, Gurke, Paprika, Champignon, Pilz, Rucola, Salat, Spinat, "
         "Zucchini, Aubergine, Brokkoli, Blumenkohl, Möhre, Karotte, Lauch, "
@@ -93,6 +99,14 @@ ATTR_PRODUCT_IDS: Final = "product_ids"
 ATTR_ONLY_DEFAULTS: Final = "only_defaults"
 ATTR_UPDATE_STOCK: Final = "update_stock"
 ATTR_FIX_LOCATION: Final = "fix_location"
+SERVICE_FETCH_PICTURES: Final = "fetch_pictures"
+SERVICE_SUGGEST_RECIPE: Final = "suggest_recipe"
+SERVICE_RECIPE_ANSWER: Final = "recipe_answer"
+SERVICE_RECIPE_COOKED: Final = "recipe_cooked"
+ATTR_WISH: Final = "wish"
+ATTR_ANOTHER: Final = "another"
+ATTR_ANSWER: Final = "answer"
+ATTR_FORCE: Final = "force"
 ATTR_BARCODE: Final = "barcode"
 ATTR_ASSIGN: Final = "assign"
 

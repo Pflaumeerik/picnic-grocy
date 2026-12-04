@@ -192,6 +192,16 @@ class ReceiptManager:
             path.write_bytes(image)
 
         await self.hass.async_add_executor_job(_save)
+        attachment = {
+            "media_content_id": f"media-source://media_source/local/{MEDIA_SUBDIR}/{path.name}",
+            "media_content_type": "image/png" if suffix == ".png" else "image/jpeg",
+        }
+        if mode == "recipe":
+            try:
+                result = await self.coordinator.recipes.async_check(attachment)
+            finally:
+                await self.hass.async_add_executor_job(lambda: path.unlink(missing_ok=True))
+            return {"mode": "recipe", **result}
         pending = PendingReceipt(receipt_id, path, user_id, mode="shelf" if shelf else "receipt")
         self.pending[receipt_id] = pending
         try:
