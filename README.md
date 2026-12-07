@@ -134,3 +134,5 @@ Lieferungen, die es beim Einrichten schon gab, werden nicht automatisch importie
 MIT
 
 **Unbekannte Barcodes (ab 0.11.0):** Gesucht wird nacheinander in Open Food Facts, Open Beauty Facts (Shampoo, Kosmetik) und Open Products Facts (Haushalt), optional zusätzlich in opengtindb.org (kostenlose Zugangs-ID in den Optionen). Ohne Treffer schlägt `lookup_barcode` die zuletzt gekauften Produkte vor (`suggestions_recent`). Mit `create_from_barcode` (barcode, name) wird ein neues Produkt samt Barcode angelegt; Bild und Haltbarkeit holt die Integration im Hintergrund.
+
+**Als Dashboard-Karte (ab 0.12.0):** Dieselbe Oberfläche gibt es als Karte `type: custom:speisekammer-card` (optional `tab: vorrat | kochen | erfassen`), z. B. als Unterseite eines Küchen-Dashboards. Die Integration lädt die Karte selbst, eine Ressource muss nicht eingetragen werden.

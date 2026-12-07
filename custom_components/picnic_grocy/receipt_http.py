@@ -21,6 +21,7 @@ _LOGGER = logging.getLogger(__name__)
 
 PANEL_URL = "kassenbon"
 STATIC_URL = f"/{DOMAIN}_static"
+MODULE_URL = f"{STATIC_URL}/receipt-panel.js?v=0.12.0"
 PANEL_ELEMENT = "picnic-grocy-receipt"
 _VIEWS = f"{DOMAIN}_views_registered"
 _PANEL = f"{DOMAIN}_panel_registered"
@@ -234,6 +235,8 @@ async def async_register(hass: HomeAssistant) -> None:
         await hass.http.async_register_static_paths(
             [StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "frontend"), False)]
         )
+        # Also load the module on every dashboard, for custom:speisekammer-card.
+        frontend.add_extra_js_url(hass, MODULE_URL)
     if hass.data.get(_PANEL):
         return
     hass.data[_PANEL] = True
@@ -243,7 +246,7 @@ async def async_register(hass: HomeAssistant) -> None:
         webcomponent_name=PANEL_ELEMENT,
         sidebar_title="Speisekammer",
         sidebar_icon="mdi:receipt-text-outline",
-        module_url=f"{STATIC_URL}/receipt-panel.js?v=0.11.0",
+        module_url=MODULE_URL,
         require_admin=False,
     )
 

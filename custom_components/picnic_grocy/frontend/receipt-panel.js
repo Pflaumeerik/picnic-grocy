@@ -642,7 +642,7 @@ class PicnicGrocyReceipt extends HTMLElement {
     const tabBtn = (id, label) => `<button class="tab ${this.tab === id ? "on" : ""}" data-tab="${id}">${label}</button>`;
     this.shadowRoot.innerHTML = `
       <style>
-        :host { display:block; background: var(--primary-background-color); min-height:100vh;
+        :host { display:block; background: var(--primary-background-color); min-height:${this.embedded ? "60vh" : "100vh"};
           color: var(--primary-text-color); font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
         .toolbar { display:flex; align-items:center; height:56px; padding:0 4px; gap:4px;
           background: var(--app-header-background-color, var(--primary-color)); color: var(--app-header-text-color, #fff); font-size:20px; }
@@ -703,7 +703,7 @@ class PicnicGrocyReceipt extends HTMLElement {
           border:4px solid var(--divider-color); border-top-color: var(--primary-color); animation: spin 1s linear infinite; }
         @keyframes spin { to { transform: rotate(360deg); } }
       </style>
-      <div class="toolbar"><ha-menu-button></ha-menu-button><span>Speisekammer</span></div>
+      ${this.embedded ? "" : '<div class="toolbar"><ha-menu-button></ha-menu-button><span>Speisekammer</span></div>'}
       <div class="tabs">${tabBtn("pantry", "🧺 Vorrat")}${tabBtn("cook", "🍳 Kochen")}${tabBtn("capture", "📷 Erfassen")}</div>
       <div class="content">${body}</div>
       ${this.tab === "pantry" ? this.detailHtml() : ""}
@@ -789,4 +789,41 @@ class PicnicGrocyReceipt extends HTMLElement {
   }
 }
 
-customElements.define("picnic-grocy-receipt", PicnicGrocyReceipt);
+if (!customElements.get("picnic-grocy-receipt")) {
+  customElements.define("picnic-grocy-receipt", PicnicGrocyReceipt);
+}
+
+// The same screen as a dashboard card: type: custom:speisekammer-card (optional tab: vorrat | kochen | erfassen)
+class SpeisekammerCard extends PicnicGrocyReceipt {
+  constructor() {
+    super();
+    this.embedded = true;
+  }
+
+  setConfig(config) {
+    this.config = config || {};
+    this.tab = TABS[this.config.tab] || "pantry";
+  }
+
+  getCardSize() {
+    return 12;
+  }
+
+  getGridOptions() {
+    return { columns: "full", rows: "auto" };
+  }
+
+  static getStubConfig() {
+    return { tab: "vorrat" };
+  }
+}
+
+if (!customElements.get("speisekammer-card")) {
+  customElements.define("speisekammer-card", SpeisekammerCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: "speisekammer-card",
+    name: "Speisekammer",
+    description: "Vorrat mit Bildern, Kochideen und Erfassen – wie die Seite Speisekammer.",
+  });
+}
