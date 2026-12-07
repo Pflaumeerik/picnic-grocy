@@ -218,8 +218,8 @@ class RecipeView(HomeAssistantView):
         return self.json_message("Unknown action", HTTPStatus.NOT_FOUND)
 
 
-async def async_register(hass: HomeAssistant) -> None:
-    """Register views, static files and the sidebar panel (once)."""
+async def async_register(hass: HomeAssistant, sidebar: bool = True) -> None:
+    """Register views, static files and (optionally) the sidebar panel (once)."""
     if getattr(hass, "http", None) is None or "frontend" not in hass.config.components:
         _LOGGER.debug("No frontend/http loaded – receipt panel not registered")
         return
@@ -237,6 +237,9 @@ async def async_register(hass: HomeAssistant) -> None:
         )
         # Also load the module on every dashboard, for custom:speisekammer-card.
         frontend.add_extra_js_url(hass, MODULE_URL)
+    if not sidebar:
+        async_unregister_panel(hass)
+        return
     if hass.data.get(_PANEL):
         return
     hass.data[_PANEL] = True

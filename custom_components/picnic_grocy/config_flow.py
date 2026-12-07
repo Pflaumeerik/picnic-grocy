@@ -61,6 +61,7 @@ from .const import (
     OPT_PERSONS,
     OPT_WEEKDAY_MINUTES,
     OPT_OPENGTINDB,
+    OPT_SIDEBAR,
     OPT_FRESH_KEYWORDS,
     OPT_LOCATION_CHILLED_ID,
     OPT_LOCATION_ID,
@@ -375,6 +376,7 @@ class PicnicGrocyOptionsFlow(OptionsFlow):
                 ): NumberSelector(
                     NumberSelectorConfig(min=10, max=180, step=5, mode=NumberSelectorMode.BOX)
                 ),
+                vol.Required(OPT_SIDEBAR, default=current[OPT_SIDEBAR]): BooleanSelector(),
                 vol.Optional(
                     OPT_OPENGTINDB,
                     description={"suggested_value": current.get(OPT_OPENGTINDB)},

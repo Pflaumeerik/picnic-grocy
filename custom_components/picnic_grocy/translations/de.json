@@ -76,7 +76,8 @@
           "persons": "Haushalt: Personen",
           "food_preferences": "Vorlieben beim Essen",
           "weekday_minutes": "Max. Kochzeit werktags (Minuten)",
-          "opengtindb_query_id": "opengtindb.org-Zugangs-ID (optional)"
+          "opengtindb_query_id": "opengtindb.org-Zugangs-ID (optional)",
+          "sidebar_panel": "„Speisekammer“ in der Seitenleiste zeigen"
         },
         "data_description": {
           "dry_run": "Eingeschaltet lassen, bis ein Probeimport passt.",
@@ -89,7 +90,8 @@
           "ai_task_entity": "Leer = Standard-KI von Home Assistant.",
           "forecast_days": "Gelernt aus eurem Verbrauch (mindestens 3 Ausbuchungen in 60 Tagen).",
           "food_preferences": "Z. B. „gemischt, oft vegetarisch, Kinder mögen keine Pilze“. Fließt in die Rezeptvorschläge ein.",
-          "opengtindb_query_id": "Kostenlose ID von opengtindb.org – findet viele deutsche Handelsmarken, die in den offenen Datenbanken fehlen."
+          "opengtindb_query_id": "Kostenlose ID von opengtindb.org – findet viele deutsche Handelsmarken, die in den offenen Datenbanken fehlen.",
+          "sidebar_panel": "Aus: stattdessen die Dashboard-Karte custom:speisekammer-card nutzen."
         }
       }
     }

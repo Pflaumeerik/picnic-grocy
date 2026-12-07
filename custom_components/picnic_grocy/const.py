@@ -42,6 +42,7 @@ OPT_PERSONS: Final = "persons"
 OPT_FOOD_PREFS: Final = "food_preferences"
 OPT_WEEKDAY_MINUTES: Final = "weekday_minutes"
 OPT_OPENGTINDB: Final = "opengtindb_query_id"
+OPT_SIDEBAR: Final = "sidebar_panel"
 
 DEFAULT_OPTIONS: Final = {
     OPT_AUTO_IMPORT: True,
@@ -57,6 +58,7 @@ DEFAULT_OPTIONS: Final = {
     OPT_PERSONS: 4,
     OPT_FOOD_PREFS: "gemischte Küche, gern auch vegetarisch",
     OPT_WEEKDAY_MINUTES: 30,
+    OPT_SIDEBAR: True,
     OPT_FRESH_KEYWORDS: (
         "Tomate, Gurke, Paprika, Champignon, Pilz, Rucola, Salat, Spinat, "
         "Zucchini, Aubergine, Brokkoli, Blumenkohl, Möhre, Karotte, Lauch, "

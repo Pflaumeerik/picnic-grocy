@@ -20,6 +20,7 @@ from homeassistant.helpers.typing import ConfigType
 from .best_before import async_estimate
 from .cart import CartCoordinator
 from .const import (
+    OPT_SIDEBAR,
     ATTR_AMOUNT,
     ATTR_ANOTHER,
     ATTR_ANSWER,
@@ -294,7 +295,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: PicnicGrocyConfigEntry) 
     scheduler.start()
     entry.async_on_unload(scheduler.stop)
     entry.async_on_unload(entry.add_update_listener(_reload_on_options))
-    await async_register_receipt_http(hass)
+    await async_register_receipt_http(hass, bool(coordinator.options.get(OPT_SIDEBAR, True)))
     return True
 
 

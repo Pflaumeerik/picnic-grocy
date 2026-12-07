@@ -76,7 +76,8 @@
           "persons": "Household: persons",
           "food_preferences": "Food preferences",
           "weekday_minutes": "Max. cooking time on weekdays (minutes)",
-          "opengtindb_query_id": "opengtindb.org query ID (optional)"
+          "opengtindb_query_id": "opengtindb.org query ID (optional)",
+          "sidebar_panel": "Show \"Speisekammer\" in the sidebar"
         },
         "data_description": {
           "dry_run": "Leave on until a test import looks right.",
@@ -89,7 +90,8 @@
           "ai_task_entity": "Empty = Home Assistant's default AI Task entity.",
           "forecast_days": "Learned from how fast you use things (at least 3 'used up' bookings in 60 days).",
           "food_preferences": "E.g. 'mixed, often vegetarian, kids don't like mushrooms'. Used for recipe ideas.",
-          "opengtindb_query_id": "Free ID from opengtindb.org – finds many German store brands the open databases miss."
+          "opengtindb_query_id": "Free ID from opengtindb.org – finds many German store brands the open databases miss.",
+          "sidebar_panel": "Off: use the dashboard card custom:speisekammer-card instead."
         }
       }
     }
