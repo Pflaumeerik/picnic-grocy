@@ -14,9 +14,9 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .const import BARCODE_PREFIX, DOMAIN
+from .const import BARCODE_PREFIX, DOMAIN, OPT_OPENGTINDB
 from .grocy_api import GrocyClient, GrocyError
-from .off_api import product_name as off_product_name
+from .off_api import product_lookup
 from .picnic_api import PicnicAuthError, PicnicClient, PicnicError, parse_cart
 
 _LOGGER = logging.getLogger(__name__)
@@ -31,6 +31,20 @@ def _tokens(text: str) -> set[str]:
         for t in re.findall(r"[a-zäöüß0-9]+", text.lower())
         if len(t) > 1 and t not in _STOPWORDS
     }
+
+
+def recent_purchases(log: list[dict[str, Any]], names: dict[int, str], limit: int = 12) -> list[str]:
+    """Names of the most recently bought products, newest first, without duplicates."""
+    seen: list[str] = []
+    for row in sorted(log, key=lambda r: int(r.get("id") or 0), reverse=True):
+        if row.get("transaction_type") != "purchase" or str(row.get("undone")) == "1":
+            continue
+        name = names.get(int(row.get("product_id") or 0))
+        if name and name not in seen:
+            seen.append(name)
+            if len(seen) >= limit:
+                break
+    return seen
 
 
 def similar(names: list[str], reference: str, limit: int = 5) -> list[str]:
@@ -350,8 +364,43 @@ class CartCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         _LOGGER.warning("Could not save barcode %s: %s", barcode, err)
                 return found(pid, "picnic")
 
-        off = await off_product_name(async_get_clientsession(self.hass), barcode)
+        off, source = await product_lookup(
+            async_get_clientsession(self.hass),
+            barcode,
+            (self.config_entry.options.get(OPT_OPENGTINDB) or "").strip() or None,
+        )
         result["off_name"] = off
+        result["off_source"] = source
         if off:
             result["suggestions"] = similar(list(names.values()), off)
+        if not result["suggestions"]:
+            try:
+                log = await self.grocy.stock_log()
+            except GrocyError as err:
+                _LOGGER.debug("Stock log unavailable: %s", err)
+                log = []
+            result["suggestions"] = recent_purchases(log, names)
+            result["suggestions_recent"] = True
         return result
+
+    async def async_create_from_barcode(self, barcode: str, name: str) -> dict[str, Any]:
+        """New product for a barcode nobody knew; the barcode is saved with it."""
+        from .importer import Importer  # noqa: PLC0415
+
+        barcode, name = barcode.strip(), name.strip()
+        if not barcode or not name:
+            raise ServiceValidationError("Barcode und Name werden gebraucht")
+        try:
+            if known := await self.grocy.product_by_barcode(barcode):
+                return {"product_id": int(known["id"]), "name": known.get("name"), "created": False}
+            importer = Importer(self.grocy, self.config_entry.runtime_data.options)
+            product = await importer.create_plain_product(
+                name, chilled=False, description="Am Scanner angelegt"
+            )
+            pid = int(product["id"])
+            await self.grocy.add_barcode(pid, barcode, "Am Scanner neu angelegt")
+        except GrocyError as err:
+            raise HomeAssistantError(f"Grocy: {err}") from err
+        created = product.get("description") == "Am Scanner angelegt"
+        self.config_entry.runtime_data.estimate_later([pid])
+        return {"product_id": pid, "name": product.get("name"), "created": created}

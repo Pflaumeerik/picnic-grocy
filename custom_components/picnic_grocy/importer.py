@@ -263,7 +263,11 @@ class Importer:
         item.status = status
 
     async def create_plain_product(
-        self, name: str, chilled: bool, location_id: int | None = None
+        self,
+        name: str,
+        chilled: bool,
+        location_id: int | None = None,
+        description: str = "Angelegt über Kassenbon",
     ) -> dict[str, Any]:
         """New product without Picnic barcode (e.g. from a shop receipt)."""
         await self._defaults()
@@ -279,7 +283,7 @@ class Importer:
         )
         fields: dict[str, Any] = {
             "name": name.strip(),
-            "description": "Angelegt über Kassenbon",
+            "description": description,
             "location_id": location_id
             or (self._chilled_location_id if chilled else self._location_id),
             "qu_id_purchase": self._qu_id,

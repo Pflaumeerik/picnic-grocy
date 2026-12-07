@@ -25,6 +25,7 @@ from .const import (
     ATTR_ANSWER,
     ATTR_ASSIGN,
     ATTR_BARCODE,
+    ATTR_NAME,
     ATTR_CONFIG_ENTRY_ID,
     ATTR_DEBUG,
     ATTR_DELIVERY_ID,
@@ -49,6 +50,7 @@ from .const import (
     SERVICE_GET_CART,
     SERVICE_IMPORT_DELIVERY,
     SERVICE_LOOKUP_BARCODE,
+    SERVICE_CREATE_FROM_BARCODE,
     SERVICE_RECIPE_ANSWER,
     SERVICE_RECIPE_COOKED,
     SERVICE_REMOVE_FROM_CART,
@@ -130,6 +132,14 @@ SUGGEST_SCHEMA = vol.Schema(
 ANSWER_SCHEMA = vol.Schema(
     {vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string, vol.Required(ATTR_ANSWER): cv.boolean}
 )
+CREATE_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+        vol.Required(ATTR_BARCODE): cv.string,
+        vol.Required(ATTR_NAME): cv.string,
+    }
+)
+
 LOOKUP_SCHEMA = vol.Schema(
     {
         vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
@@ -194,6 +204,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             call.data[ATTR_BARCODE], call.data[ATTR_ASSIGN]
         )
 
+    async def _create(call: ServiceCall) -> ServiceResponse:
+        return await _coordinator(hass, call).cart.async_create_from_barcode(
+            call.data[ATTR_BARCODE], call.data[ATTR_NAME]
+        )
+
     async def _estimate(call: ServiceCall) -> ServiceResponse:
         return await async_estimate(
             _coordinator(hass, call),
@@ -232,6 +247,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         (SERVICE_REMOVE_FROM_CART, _remove, CART_REMOVE_SCHEMA, SupportsResponse.OPTIONAL),
         (SERVICE_GET_CART, _get, CART_GET_SCHEMA, SupportsResponse.ONLY),
         (SERVICE_LOOKUP_BARCODE, _lookup, LOOKUP_SCHEMA, SupportsResponse.ONLY),
+        (SERVICE_CREATE_FROM_BARCODE, _create, CREATE_SCHEMA, SupportsResponse.OPTIONAL),
         (SERVICE_ESTIMATE_BEST_BEFORE, _estimate, ESTIMATE_SCHEMA, SupportsResponse.OPTIONAL),
         (SERVICE_GET_FORECAST, _forecast, CART_GET_SCHEMA, SupportsResponse.ONLY),
         (SERVICE_FETCH_PICTURES, _pictures, PICTURES_SCHEMA, SupportsResponse.OPTIONAL),

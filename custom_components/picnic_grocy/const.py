@@ -41,6 +41,7 @@ OPT_FORECAST_TODO: Final = "forecast_todo"
 OPT_PERSONS: Final = "persons"
 OPT_FOOD_PREFS: Final = "food_preferences"
 OPT_WEEKDAY_MINUTES: Final = "weekday_minutes"
+OPT_OPENGTINDB: Final = "opengtindb_query_id"
 
 DEFAULT_OPTIONS: Final = {
     OPT_AUTO_IMPORT: True,
@@ -93,6 +94,7 @@ ATTR_PRODUCT: Final = "product"
 ATTR_PICNIC_ID: Final = "picnic_id"
 ATTR_AMOUNT: Final = "amount"
 SERVICE_LOOKUP_BARCODE: Final = "lookup_barcode"
+SERVICE_CREATE_FROM_BARCODE: Final = "create_from_barcode"
 SERVICE_ESTIMATE_BEST_BEFORE: Final = "estimate_best_before"
 SERVICE_GET_FORECAST: Final = "get_forecast"
 ATTR_PRODUCT_IDS: Final = "product_ids"
@@ -107,6 +109,7 @@ ATTR_WISH: Final = "wish"
 ATTR_ANOTHER: Final = "another"
 ATTR_ANSWER: Final = "answer"
 ATTR_FORCE: Final = "force"
+ATTR_NAME: Final = "name"
 ATTR_BARCODE: Final = "barcode"
 ATTR_ASSIGN: Final = "assign"
 

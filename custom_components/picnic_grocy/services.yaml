@@ -96,6 +96,23 @@ lookup_barcode:
       selector:
         config_entry:
           integration: picnic_grocy
+create_from_barcode:
+  fields:
+    barcode:
+      required: true
+      example: "4032254771197"
+      selector:
+        text:
+    name:
+      required: true
+      example: "Shampoo"
+      selector:
+        text:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: picnic_grocy
 estimate_best_before:
   fields:
     product_ids:

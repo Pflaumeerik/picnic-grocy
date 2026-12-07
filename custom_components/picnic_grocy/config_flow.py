@@ -60,6 +60,7 @@ from .const import (
     OPT_FORECAST_TODO,
     OPT_PERSONS,
     OPT_WEEKDAY_MINUTES,
+    OPT_OPENGTINDB,
     OPT_FRESH_KEYWORDS,
     OPT_LOCATION_CHILLED_ID,
     OPT_LOCATION_ID,
@@ -374,6 +375,10 @@ class PicnicGrocyOptionsFlow(OptionsFlow):
                 ): NumberSelector(
                     NumberSelectorConfig(min=10, max=180, step=5, mode=NumberSelectorMode.BOX)
                 ),
+                vol.Optional(
+                    OPT_OPENGTINDB,
+                    description={"suggested_value": current.get(OPT_OPENGTINDB)},
+                ): str,
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema)

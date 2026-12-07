@@ -132,8 +132,8 @@ async def test_lookup_barcode_suggestions(hass: HomeAssistant) -> None:
 
     await _with_known_products(hass)
     with patch(
-        "custom_components.picnic_grocy.cart.off_product_name",
-        return_value="Dovgan Gezuckerte Kondensmilch",
+        "custom_components.picnic_grocy.cart.product_lookup",
+        return_value=("Dovgan Gezuckerte Kondensmilch", "openfoodfacts"),
     ):
         result = await hass.services.async_call(
             DOMAIN, "lookup_barcode", {"barcode": "4000000000999", "assign": True},
@@ -162,3 +162,62 @@ async def test_gtin_redirects(hass: HomeAssistant, aioclient_mock) -> None:
     assert await client.article_id_by_gtin("123") == "s1120037"
     assert await client.article_id_by_gtin("999") is None
     await session.close()
+
+
+async def test_unknown_barcode_suggests_recent_and_creates(hass: HomeAssistant) -> None:
+    from unittest.mock import patch
+
+    _, _, grocy = await _with_known_products(hass)
+    grocy.log.extend(
+        [
+            {"id": 1, "product_id": 1, "transaction_type": "purchase", "undone": 0},
+            {"id": 2, "product_id": 2, "transaction_type": "purchase", "undone": 0},
+            {"id": 3, "product_id": 2, "transaction_type": "consume", "undone": 0},
+        ]
+    )
+    with patch(
+        "custom_components.picnic_grocy.cart.product_lookup", return_value=(None, None)
+    ):
+        result = await hass.services.async_call(
+            DOMAIN, "lookup_barcode", {"barcode": "4032254771197"},
+            blocking=True, return_response=True,
+        )
+    assert result["off_name"] is None
+    assert result["suggestions_recent"] is True
+    assert result["suggestions"][0] == "Edeka Bio Weidemilch"
+
+    with patch(
+        "custom_components.picnic_grocy.coordinator.PicnicGrocyCoordinator.estimate_later"
+    ) as later:
+        created = await hass.services.async_call(
+            DOMAIN, "create_from_barcode", {"barcode": "4032254771197", "name": "Shampoo Kamille"},
+            blocking=True, return_response=True,
+        )
+    later.assert_called_once_with([created["product_id"]])
+    assert created["created"] is True and created["name"] == "Shampoo Kamille"
+    assert grocy.barcodes["4032254771197"] == created["product_id"]
+    again = await hass.services.async_call(
+        DOMAIN, "lookup_barcode", {"barcode": "4032254771197"}, blocking=True, return_response=True
+    )
+    assert again["source"] == "grocy" and again["product_name"] == "Shampoo Kamille"
+
+
+async def test_open_databases_fallback(hass: HomeAssistant, aioclient_mock) -> None:
+    from custom_components.picnic_grocy.off_api import parse_opengtindb, product_lookup
+
+    aioclient_mock.get(
+        "https://world.openfoodfacts.org/api/v2/product/4032254771197.json",
+        json={"status": 0},
+    )
+    aioclient_mock.get(
+        "https://world.openbeautyfacts.org/api/v2/product/4032254771197.json",
+        json={"product": {"product_name": "", "generic_name_de": "Shampoo Kamille", "brands": "Balea,dm"}},
+    )
+    session = aioclient_mock.create_session(hass.loop)
+    assert await product_lookup(session, "4032254771197") == (
+        "Balea Shampoo Kamille", "openbeautyfacts"
+    )
+    await session.close()
+    text = "error=0\n---\nname=Duschgel\ndetailname=Duschgel Sensitive\nvendor=Isana\n"
+    assert parse_opengtindb(text) == "Isana Duschgel"
+    assert parse_opengtindb("error=1\n") is None

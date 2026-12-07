@@ -75,7 +75,8 @@
           "forecast_todo": "Knappe Produkte auf diese To-do-Liste setzen (optional)",
           "persons": "Haushalt: Personen",
           "food_preferences": "Vorlieben beim Essen",
-          "weekday_minutes": "Max. Kochzeit werktags (Minuten)"
+          "weekday_minutes": "Max. Kochzeit werktags (Minuten)",
+          "opengtindb_query_id": "opengtindb.org-Zugangs-ID (optional)"
         },
         "data_description": {
           "dry_run": "Eingeschaltet lassen, bis ein Probeimport passt.",
@@ -87,7 +88,8 @@
           "delivery_sensor": "„Lieferzeit der letzten Bestellung“ der Picnic-Integration. Ändert er sich, wird in den folgenden Stunden mehrmals nach der Lieferung geschaut. Leer = automatisch gefunden.",
           "ai_task_entity": "Leer = Standard-KI von Home Assistant.",
           "forecast_days": "Gelernt aus eurem Verbrauch (mindestens 3 Ausbuchungen in 60 Tagen).",
-          "food_preferences": "Z. B. „gemischt, oft vegetarisch, Kinder mögen keine Pilze“. Fließt in die Rezeptvorschläge ein."
+          "food_preferences": "Z. B. „gemischt, oft vegetarisch, Kinder mögen keine Pilze“. Fließt in die Rezeptvorschläge ein.",
+          "opengtindb_query_id": "Kostenlose ID von opengtindb.org – findet viele deutsche Handelsmarken, die in den offenen Datenbanken fehlen."
         }
       }
     }
@@ -309,6 +311,24 @@
         "config_entry_id": {
           "name": "Konto",
           "description": "Nur bei mehreren Picnic-Konten nötig."
+        }
+      }
+    },
+    "create_from_barcode": {
+      "name": "Produkt zu Barcode anlegen",
+      "description": "Legt ein neues Produkt mit dem gescannten Barcode an (oder ordnet den Barcode einem Produkt mit gleichem Namen zu).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Eintrag",
+          "description": "Optional"
+        },
+        "barcode": {
+          "name": "Barcode",
+          "description": "EAN"
+        },
+        "name": {
+          "name": "Name",
+          "description": "Produktname"
         }
       }
     }

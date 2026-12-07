@@ -75,7 +75,8 @@
           "forecast_todo": "Put running-low products on this to-do list (optional)",
           "persons": "Household: persons",
           "food_preferences": "Food preferences",
-          "weekday_minutes": "Max. cooking time on weekdays (minutes)"
+          "weekday_minutes": "Max. cooking time on weekdays (minutes)",
+          "opengtindb_query_id": "opengtindb.org query ID (optional)"
         },
         "data_description": {
           "dry_run": "Leave on until a test import looks right.",
@@ -87,7 +88,8 @@
           "delivery_sensor": "'Last order delivery time' of the Picnic integration. When it changes, the delivery is checked a few times over the next hours. Empty = found automatically.",
           "ai_task_entity": "Empty = Home Assistant's default AI Task entity.",
           "forecast_days": "Learned from how fast you use things (at least 3 'used up' bookings in 60 days).",
-          "food_preferences": "E.g. 'mixed, often vegetarian, kids don't like mushrooms'. Used for recipe ideas."
+          "food_preferences": "E.g. 'mixed, often vegetarian, kids don't like mushrooms'. Used for recipe ideas.",
+          "opengtindb_query_id": "Free ID from opengtindb.org – finds many German store brands the open databases miss."
         }
       }
     }
@@ -309,6 +311,24 @@
         "config_entry_id": {
           "name": "Account",
           "description": "Only needed with several Picnic accounts."
+        }
+      }
+    },
+    "create_from_barcode": {
+      "name": "Create product for barcode",
+      "description": "Creates a new product for a scanned barcode (or assigns the barcode to a product with the same name).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Entry",
+          "description": "Optional"
+        },
+        "barcode": {
+          "name": "Barcode",
+          "description": "EAN"
+        },
+        "name": {
+          "name": "Name",
+          "description": "Product name"
         }
       }
     }

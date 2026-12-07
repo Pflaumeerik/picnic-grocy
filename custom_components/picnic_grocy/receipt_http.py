@@ -243,7 +243,7 @@ async def async_register(hass: HomeAssistant) -> None:
         webcomponent_name=PANEL_ELEMENT,
         sidebar_title="Speisekammer",
         sidebar_icon="mdi:receipt-text-outline",
-        module_url=f"{STATIC_URL}/receipt-panel.js?v=0.10.0",
+        module_url=f"{STATIC_URL}/receipt-panel.js?v=0.11.0",
         require_admin=False,
     )
 

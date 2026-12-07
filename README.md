@@ -132,3 +132,5 @@ Lieferungen, die es beim Einrichten schon gab, werden nicht automatisch importie
 ## License
 
 MIT
+
+**Unbekannte Barcodes (ab 0.11.0):** Gesucht wird nacheinander in Open Food Facts, Open Beauty Facts (Shampoo, Kosmetik) und Open Products Facts (Haushalt), optional zusätzlich in opengtindb.org (kostenlose Zugangs-ID in den Optionen). Ohne Treffer schlägt `lookup_barcode` die zuletzt gekauften Produkte vor (`suggestions_recent`). Mit `create_from_barcode` (barcode, name) wird ein neues Produkt samt Barcode angelegt; Bild und Haltbarkeit holt die Integration im Hintergrund.

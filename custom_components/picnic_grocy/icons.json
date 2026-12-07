@@ -32,6 +32,9 @@
     },
     "recipe_cooked": {
       "service": "mdi:pot-steam"
+    },
+    "create_from_barcode": {
+      "service": "mdi:barcode-scan"
     }
   }
 }
