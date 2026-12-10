@@ -165,6 +165,65 @@ class PantryManager:
             raise HomeAssistantError(f"Grocy: {err}") from err
         return {"ok": True}
 
+    # ---- phone scanner -------------------------------------------------
+
+    async def async_scan(self, barcode: str, mode: str) -> dict[str, Any]:
+        """A barcode scanned with the phone: mode 'consume' (used up) or 'add' (bought).
+
+        Known products are booked at once (like the scanner at the bin).
+        Unknown ones come back with a name suggestion and candidates.
+        """
+        barcode = barcode.strip()
+        if not barcode:
+            raise HomeAssistantError("Kein Barcode")
+        info = await self.coordinator.cart.async_lookup_barcode(barcode, assign=True)
+        if info.get("product_id") is None:
+            return {
+                "status": "unknown",
+                "barcode": barcode,
+                "mode": mode,
+                "name": info.get("off_name") or "",
+                "suggestions": info.get("suggestions") or [],
+                "recent": bool(info.get("suggestions_recent")),
+            }
+        return await self._book_scan(int(info["product_id"]), info.get("product_name"), mode,
+                                     float(info.get("in_stock") or 0))
+
+    async def async_scan_assign(
+        self, barcode: str, mode: str, product_id: int | None = None, name: str | None = None
+    ) -> dict[str, Any]:
+        """Assign an unknown barcode to an existing product or a new one, then book it."""
+        barcode = barcode.strip()
+        if product_id:
+            try:
+                await self.grocy.add_barcode(int(product_id), barcode, "Handy-Scanner")
+                product = await self._product(int(product_id))
+            except GrocyError as err:
+                raise HomeAssistantError(f"Grocy: {err}") from err
+            pid, pname = int(product_id), product.get("name")
+        elif name and name.strip():
+            created = await self.coordinator.cart.async_create_from_barcode(barcode, name)
+            pid, pname = int(created["product_id"]), created.get("name")
+        else:
+            raise HomeAssistantError("Produkt wählen oder Namen eintragen")
+        stock = 0.0
+        for row in await self.grocy.stock_overview():
+            if int(row.get("product_id") or 0) == pid:
+                stock = float(row.get("amount") or 0)
+        return await self._book_scan(pid, pname, mode, stock)
+
+    async def _book_scan(self, pid: int, name: str | None, mode: str, stock: float) -> dict[str, Any]:
+        if mode == "add":
+            await self.async_action(pid, "add")
+            return {"status": "done", "mode": mode, "product_id": pid, "name": name,
+                    "amount": stock + 1, "text": f"{name}: +1 (jetzt {_num(stock + 1)})"}
+        if stock <= 0:
+            return {"status": "done", "mode": mode, "product_id": pid, "name": name,
+                    "amount": 0, "text": f"{name}: war nicht im Vorrat"}
+        await self.async_action(pid, "consume")
+        return {"status": "done", "mode": mode, "product_id": pid, "name": name,
+                "amount": stock - 1, "text": f"{name}: −1 (noch {_num(stock - 1)})"}
+
     async def _product(self, product_id: int) -> dict[str, Any]:
         for p in await self.grocy.products():
             if int(p["id"]) == product_id:
@@ -287,3 +346,7 @@ class PantryManager:
         except PicnicError as err:
             _LOGGER.debug("No Picnic images: %s", err)
         return result
+
+
+def _num(value: float) -> str:
+    return (f"{value:.1f}".rstrip("0").rstrip(".")).replace(".", ",")

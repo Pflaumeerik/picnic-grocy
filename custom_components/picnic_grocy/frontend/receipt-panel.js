@@ -176,6 +176,10 @@ class PicnicGrocyReceipt extends HTMLElement {
       })
       .join("");
     return `
+      <div class="scanbtns">
+        <button class="scanbtn" data-scan="consume">📷 ➖ Verbraucht</button>
+        <button class="scanbtn add" data-scan="add">📷 ➕ Eingekauft</button>
+      </div>
       <input id="search" type="search" placeholder="🔍 Suchen, z. B. Quark" value="${esc(this.search)}">
       <div class="chips">${chips}</div>
       <div id="list">${this.listHtml()}</div>`;
@@ -636,6 +640,280 @@ class PicnicGrocyReceipt extends HTMLElement {
 
   // ---------------------------------------------------------------- render
 
+  // ---- phone scanner ------------------------------------------------------
+  // Native scanner of the HA companion app (external bus) if available,
+  // otherwise the browser camera with BarcodeDetector, always manual entry.
+
+  nativeScanner() {
+    const ext = this._hass?.auth?.external;
+    return ext && ext.config && ext.config.hasBarCodeScanner && typeof ext.fireMessage === "function" ? ext : null;
+  }
+
+  openScanner(mode) {
+    this.detail = null;
+    this.scanner = { mode, log: [], unknown: null, busy: false, products: null, message: "" };
+    this.render();
+    this.startCamera();
+  }
+
+  closeScanner() {
+    this.stopCamera();
+    this.scanner = null;
+    this.loadStock();
+    this.render();
+  }
+
+  scanTitle() {
+    return this.scanner.mode === "add" ? "Eingekauft scannen" : "Verbraucht scannen";
+  }
+
+  startCamera() {
+    const ext = this.nativeScanner();
+    if (ext) {
+      this.hookExternalBus();
+      ext.fireMessage({
+        type: "bar_code/scan",
+        payload: {
+          title: this.scanTitle(),
+          description: this.scanner.mode === "add" ? "Jede Packung wird +1 gebucht." : "Jede Packung wird −1 gebucht.",
+          alternative_option_label: "Fertig",
+        },
+      });
+      this.scanner.method = "native";
+      return;
+    }
+    if ("BarcodeDetector" in window && navigator.mediaDevices?.getUserMedia) {
+      this.startBrowserCamera();
+      return;
+    }
+    this.scanner.method = "manual";
+    this.scanner.message = "Kamera-Scan geht in diesem Browser nicht – Barcode bitte eintippen.";
+    this.render();
+  }
+
+  hookExternalBus() {
+    if (this._busHooked) return;
+    const orig = window.externalBus;
+    if (typeof orig !== "function") return;
+    this._busHooked = orig;
+    window.externalBus = (raw) => {
+      try {
+        const msg = typeof raw === "string" ? JSON.parse(raw) : raw;
+        if (msg && msg.type === "command" && this.scanner) {
+          if (msg.command === "bar_code/scan_result") this.onCode(msg.payload?.rawValue, true);
+          if (msg.command === "bar_code/aborted") {
+            if (msg.payload?.reason === "alternative_options") {
+              setTimeout(() => this.closeScanner(), 0);
+            } else {
+              this.scanner.method = "paused";
+              this.render();
+            }
+          }
+        }
+      } catch (e) {
+        /* ignore */
+      }
+      return orig(raw);
+    };
+  }
+
+  unhookExternalBus() {
+    if (this._busHooked) {
+      window.externalBus = this._busHooked;
+      this._busHooked = null;
+    }
+  }
+
+  async startBrowserCamera() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+      const video = document.createElement("video");
+      video.setAttribute("playsinline", "");
+      video.muted = true;
+      video.srcObject = stream;
+      await video.play();
+      this.scanVideo = video;
+      this.scanner.method = "browser";
+      const detector = new window.BarcodeDetector({ formats: ["ean_13", "ean_8", "upc_a", "upc_e", "code_128"] });
+      this.scanTimer = setInterval(async () => {
+        if (!this.scanner || this.scanner.busy || this.scanner.unknown || video.readyState < 2) return;
+        try {
+          const codes = await detector.detect(video);
+          if (codes.length) this.onCode(codes[0].rawValue, false);
+        } catch (e) {
+          /* frame not ready */
+        }
+      }, 350);
+      this.render();
+    } catch (e) {
+      this.scanner.method = "manual";
+      this.scanner.message = `Kamera nicht verfügbar (${e.message || e}) – Barcode bitte eintippen.`;
+      this.render();
+    }
+  }
+
+  stopCamera() {
+    if (this.scanTimer) clearInterval(this.scanTimer);
+    this.scanTimer = null;
+    if (this.scanVideo) {
+      this.scanVideo.srcObject?.getTracks().forEach((t) => t.stop());
+      this.scanVideo = null;
+    }
+    const ext = this.nativeScanner();
+    if (ext && this.scanner?.method === "native") ext.fireMessage({ type: "bar_code/close" });
+    this.unhookExternalBus();
+  }
+
+  notifyNative(text) {
+    const ext = this.nativeScanner();
+    if (ext && this.scanner?.method === "native") ext.fireMessage({ type: "bar_code/notify", payload: { message: text } });
+  }
+
+  async onCode(code, native) {
+    code = String(code || "").trim();
+    const sc = this.scanner;
+    if (!sc || !code || sc.busy) return;
+    const now = Date.now();
+    if (code === sc.lastCode && now - sc.lastTime < 3000) return;
+    sc.lastCode = code;
+    sc.lastTime = now;
+    sc.busy = true;
+    try {
+      const res = await this.api("/scan/lookup", { json: { barcode: code, mode: sc.mode } });
+      if (res.status === "unknown") {
+        if (native) {
+          this.notifyNative("Unbekannt – bitte in der App zuordnen");
+          this.stopCamera();
+          sc.method = "paused";
+        }
+        sc.unknown = res;
+        if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
+      } else {
+        sc.log.unshift(`✅ ${res.text}`);
+        if (navigator.vibrate) navigator.vibrate(60);
+        this.notifyNative(res.text);
+      }
+    } catch (e) {
+      sc.log.unshift(`⚠️ ${code}: ${e.message}`);
+      this.notifyNative(`Fehler: ${e.message}`);
+    } finally {
+      sc.busy = false;
+      this.render();
+    }
+  }
+
+  async scanAssign(productId, name) {
+    const sc = this.scanner;
+    const u = sc?.unknown;
+    if (!u) return;
+    sc.busy = true;
+    this.render();
+    try {
+      const res = await this.api("/scan/assign", {
+        json: { barcode: u.barcode, mode: sc.mode, product_id: productId || null, name: name || null },
+      });
+      sc.log.unshift(`✅ ${res.text}`);
+      sc.unknown = null;
+    } catch (e) {
+      this.toast(`⚠️ ${e.message}`);
+    } finally {
+      sc.busy = false;
+      this.render();
+    }
+  }
+
+  async loadAllProducts() {
+    try {
+      this.scanner.products = await this.api("/products");
+    } catch (e) {
+      this.scanner.products = [];
+    }
+    this.render();
+  }
+
+  scanHtml() {
+    const sc = this.scanner;
+    const modeBtn = (m, label) => `<button data-smode="${m}" class="${sc.mode === m ? "on" : ""}">${label}</button>`;
+    let body;
+    if (sc.unknown) {
+      const u = sc.unknown;
+      const names = sc.products ? sc.products.map((p) => p.name) : u.suggestions;
+      const byName = new Map((sc.products || []).map((p) => [p.name, p.id]));
+      const opts = names.map((n) => `<option value="${esc(byName.get(n) ?? n)}">${esc(n)}</option>`).join("");
+      body = `
+        <div class="card">
+          <p><b>Unbekannter Barcode</b> <span class="hint">${esc(u.barcode)}</span></p>
+          <label>Neues Produkt<input id="scanname" value="${esc(u.name)}" placeholder="Name eintippen"></label>
+          <button class="primary" id="scannew" ${sc.busy ? "disabled" : ""}>Neu anlegen</button>
+          <p class="hint" style="margin-top:14px">…oder schon im Vorrat?${u.recent && !sc.products ? " (zuletzt gekauft)" : ""}</p>
+          <select id="scanpick"><option value="">– Produkt wählen –</option>${opts}</select>
+          <button id="scanpickok" ${sc.busy ? "disabled" : ""}>Zuordnen</button>
+          ${sc.products ? "" : `<span class="small" id="scanall">Alle Produkte zeigen</span>`}
+          <span class="small" id="scanskip">Überspringen</span>
+        </div>`;
+    } else {
+      const cam =
+        sc.method === "browser"
+          ? `<div id="videoslot"></div><p class="hint center">Barcode ins Bild halten</p>`
+          : sc.method === "native"
+          ? `<p class="hint center">Die Scan-Kamera der App ist offen.</p><button class="big" id="scanagain">📷 Kamera wieder öffnen</button>`
+          : sc.method === "paused"
+          ? `<button class="big" id="scanagain">📷 Weiter scannen</button>`
+          : "";
+      body = `${cam}
+        ${sc.message ? `<p class="hint">${esc(sc.message)}</p>` : ""}
+        <div class="manual"><input id="scanmanual" inputmode="numeric" placeholder="Barcode eintippen"><button id="scanmanualok">OK</button></div>`;
+    }
+    return `<div class="sheet-bg" id="scanbg"><div class="sheet" role="dialog">
+      <h2>📷 ${esc(this.scanTitle())}</h2>
+      <div class="modes">${modeBtn("consume", "➖ Verbraucht")}${modeBtn("add", "➕ Eingekauft")}</div>
+      ${body}
+      ${sc.busy ? `<div class="spinner"></div>` : ""}
+      <ul class="scanlog">${sc.log.slice(0, 8).map((l) => `<li>${esc(l)}</li>`).join("")}</ul>
+      <button id="scanclose" class="primary">Fertig</button>
+    </div></div>`;
+  }
+
+  bindScanner() {
+    const root = this.shadowRoot;
+    const sc = this.scanner;
+    if (!sc) return;
+    const slot = root.querySelector("#videoslot");
+    if (slot && this.scanVideo) slot.appendChild(this.scanVideo);
+    root.querySelector("#scanclose")?.addEventListener("click", () => this.closeScanner());
+    root.querySelectorAll("[data-smode]").forEach((b) =>
+      b.addEventListener("click", () => {
+        sc.mode = b.dataset.smode;
+        this.render();
+      })
+    );
+    const manual = root.querySelector("#scanmanual");
+    const sendManual = () => manual?.value && this.onCode(manual.value, false);
+    root.querySelector("#scanmanualok")?.addEventListener("click", sendManual);
+    manual?.addEventListener("keydown", (e) => e.key === "Enter" && sendManual());
+    root.querySelector("#scanagain")?.addEventListener("click", () => this.startCamera());
+    root.querySelector("#scannew")?.addEventListener("click", () => {
+      const name = root.querySelector("#scanname")?.value.trim();
+      if (name) this.scanAssign(null, name);
+      else this.toast("Bitte einen Namen eintragen");
+    });
+    root.querySelector("#scanpickok")?.addEventListener("click", async () => {
+      const v = root.querySelector("#scanpick")?.value;
+      if (!v) return this.toast("Bitte ein Produkt wählen");
+      if (/^\d+$/.test(v)) return this.scanAssign(Number(v), null);
+      // a suggestion name: look up its id
+      if (!sc.products) sc.products = await this.api("/products");
+      const hit = sc.products.find((p) => p.name === v);
+      if (hit) this.scanAssign(hit.id, null);
+    });
+    root.querySelector("#scanall")?.addEventListener("click", () => this.loadAllProducts());
+    root.querySelector("#scanskip")?.addEventListener("click", () => {
+      sc.log.unshift(`⏭ ${sc.unknown.barcode} übersprungen`);
+      sc.unknown = null;
+      this.render();
+    });
+  }
+
   render() {
     if (!this._hass) return;
     const body = this.tab === "pantry" ? this.pantryHtml() : this.tab === "cook" ? this.cookHtml() : this.captureHtml();
@@ -697,6 +975,18 @@ class PicnicGrocyReceipt extends HTMLElement {
         .fav { display:flex; gap:6px; } .fav .link { text-align:left; } .fav .x { flex:0 0 44px; }
         ul, ol { padding-left:22px; margin:4px 0; } li { margin:3px 0; }
         .check { color: var(--primary-text-color); font-size:15px; } .check input { width:auto; margin-right:6px; }
+        .scanbtns { display:flex; gap:8px; margin-bottom:10px; }
+        .scanbtn { flex:1; padding:14px 6px; font-size:16px; border:none; border-radius:12px; cursor:pointer;
+          background: var(--primary-color); color: var(--text-primary-color, #fff); }
+        .scanbtn.add { background: #43a047; }
+        .modes { display:flex; gap:8px; margin:8px 0; }
+        .modes button { flex:1; padding:10px; border-radius:10px; border:2px solid var(--divider-color);
+          background: var(--card-background-color); color: var(--primary-text-color); font-size:15px; }
+        .modes button.on { border-color: var(--primary-color); font-weight:600; }
+        #videoslot video { width:100%; max-height:42vh; object-fit:cover; border-radius:12px; background:#000; }
+        .scanlog { list-style:none; padding:0; margin:8px 0 0; font-size:15px; }
+        .scanlog li { padding:6px 0; border-bottom:1px solid var(--divider-color); }
+        .manual { display:flex; gap:8px; } .manual input { flex:1; } .manual button { flex:0 0 auto; }
         .toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); z-index:20; max-width:90%;
           background: var(--primary-text-color); color: var(--primary-background-color); padding:12px 18px; border-radius:12px; font-size:15px; }
         .spinner { width:42px; height:42px; margin:20px auto; border-radius:50%;
@@ -707,6 +997,7 @@ class PicnicGrocyReceipt extends HTMLElement {
       <div class="tabs">${tabBtn("pantry", "🧺 Vorrat")}${tabBtn("cook", "🍳 Kochen")}${tabBtn("capture", "📷 Erfassen")}</div>
       <div class="content">${body}</div>
       ${this.tab === "pantry" ? this.detailHtml() : ""}
+      ${this.scanner ? this.scanHtml() : ""}
       ${this.toastText ? `<div class="toast">${esc(this.toastText)}</div>` : ""}`;
     this.bind();
   }
@@ -746,6 +1037,8 @@ class PicnicGrocyReceipt extends HTMLElement {
       this.render();
     });
     root.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", () => this.productAction(b.dataset.act)));
+    root.querySelectorAll("[data-scan]").forEach((b) => b.addEventListener("click", () => this.openScanner(b.dataset.scan)));
+    this.bindScanner();
     root.querySelector("#pmove")?.addEventListener("change", (e) => this.productAction("move", Number(e.target.value)));
     root.querySelector("#ppic")?.addEventListener("change", (e) => this.productPhoto(e));
     // cook

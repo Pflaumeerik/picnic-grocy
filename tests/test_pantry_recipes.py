@@ -132,3 +132,32 @@ def test_spoken_and_plain() -> None:
     assert _plain("Die Burrata und die Tomaten (23, 63) müssen weg, die Pinsa (21) auch.") == (
         "Die Burrata und die Tomaten müssen weg, die Pinsa auch."
     )
+
+
+async def test_phone_scanner(hass: HomeAssistant) -> None:
+    from unittest.mock import patch
+
+    entry, _picnic, grocy = await _setup(hass)
+    pantry = entry.runtime_data.pantry
+    grocy.prods[2] = {"id": 2, "name": "Weidemilch", "default_best_before_days": 7}
+    grocy.barcodes["4000000000001"] = 2
+    grocy.stock.append((2, {"amount": 2}))
+
+    used = await pantry.async_scan("4000000000001", "consume")
+    assert used["status"] == "done" and grocy.consumed == [(2, 1, False)]
+    assert used["text"] == "Weidemilch: −1 (noch 1)"
+    bought = await pantry.async_scan("4000000000001", "add")
+    assert bought["text"] == "Weidemilch: +1 (jetzt 3)"
+
+    with patch("custom_components.picnic_grocy.cart.product_lookup", return_value=("Balea Shampoo", "openbeautyfacts")):
+        unknown = await pantry.async_scan("4032254771197", "add")
+    assert unknown["status"] == "unknown" and unknown["name"] == "Balea Shampoo"
+
+    with patch("custom_components.picnic_grocy.coordinator.PicnicGrocyCoordinator.estimate_later"):
+        done = await pantry.async_scan_assign("4032254771197", "add", name="Balea Shampoo")
+    assert done["status"] == "done" and grocy.barcodes["4032254771197"] == done["product_id"]
+    assert done["text"] == "Balea Shampoo: +1 (jetzt 1)"
+
+    # assign to an existing product while using it up
+    done = await pantry.async_scan_assign("4000000000099", "consume", product_id=2)
+    assert grocy.barcodes["4000000000099"] == 2 and done["text"].startswith("Weidemilch: −1")
