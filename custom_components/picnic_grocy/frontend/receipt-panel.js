@@ -176,10 +176,6 @@ class PicnicGrocyReceipt extends HTMLElement {
       })
       .join("");
     return `
-      <div class="scanbtns">
-        <button class="scanbtn" data-scan="consume">📷 ➖ Verbraucht</button>
-        <button class="scanbtn add" data-scan="add">📷 ➕ Eingekauft</button>
-      </div>
       <input id="search" type="search" placeholder="🔍 Suchen, z. B. Quark" value="${esc(this.search)}">
       <div class="chips">${chips}</div>
       <div id="list">${this.listHtml()}</div>`;
@@ -584,6 +580,11 @@ class PicnicGrocyReceipt extends HTMLElement {
     const s = this.state;
     if (s === "start") {
       return `<div class="center">
+        <div class="scanbtns">
+          <button class="scanbtn" data-scan="consume">📷 ➖ Verbraucht</button>
+          <button class="scanbtn add" data-scan="add">📷 ➕ Eingekauft</button>
+        </div>
+        <p class="hint">Barcodes mit dem Handy scannen – jede Packung wird sofort −1 bzw. +1 gebucht.</p>
         <label class="big">🧾 Kassenbon fotografieren
           <input class="photo" data-mode="receipt" type="file" accept="image/*" capture="environment" hidden></label>
         <p class="hint">Gekauftes einbuchen – Bon möglichst gerade und vollständig.</p>
