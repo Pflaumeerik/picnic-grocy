@@ -201,6 +201,11 @@ suggest_recipe:
       default: false
       selector:
         boolean:
+    vegetarian:
+      required: false
+      default: false
+      selector:
+        boolean:
     config_entry_id:
       required: false
       selector:

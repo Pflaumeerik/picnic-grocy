@@ -41,6 +41,7 @@ OPT_FORECAST_TODO: Final = "forecast_todo"
 OPT_PERSONS: Final = "persons"
 OPT_FOOD_PREFS: Final = "food_preferences"
 OPT_WEEKDAY_MINUTES: Final = "weekday_minutes"
+OPT_VEGETARIANS: Final = "vegetarians"
 OPT_OPENGTINDB: Final = "opengtindb_query_id"
 OPT_SIDEBAR: Final = "sidebar_panel"
 
@@ -58,6 +59,7 @@ DEFAULT_OPTIONS: Final = {
     OPT_PERSONS: 4,
     OPT_FOOD_PREFS: "gemischte Küche, gern auch vegetarisch",
     OPT_WEEKDAY_MINUTES: 30,
+    OPT_VEGETARIANS: "",
     OPT_SIDEBAR: True,
     OPT_FRESH_KEYWORDS: (
         "Tomate, Gurke, Paprika, Champignon, Pilz, Rucola, Salat, Spinat, "
@@ -108,6 +110,7 @@ SERVICE_SUGGEST_RECIPE: Final = "suggest_recipe"
 SERVICE_RECIPE_ANSWER: Final = "recipe_answer"
 SERVICE_RECIPE_COOKED: Final = "recipe_cooked"
 ATTR_WISH: Final = "wish"
+ATTR_VEGETARIAN: Final = "vegetarian"
 ATTR_ANOTHER: Final = "another"
 ATTR_ANSWER: Final = "answer"
 ATTR_FORCE: Final = "force"

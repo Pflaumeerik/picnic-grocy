@@ -77,7 +77,8 @@
           "food_preferences": "Vorlieben beim Essen",
           "weekday_minutes": "Max. Kochzeit werktags (Minuten)",
           "opengtindb_query_id": "opengtindb.org-Zugangs-ID (optional)",
-          "sidebar_panel": "„Speisekammer“ in der Seitenleiste zeigen"
+          "sidebar_panel": "„Speisekammer“ in der Seitenleiste zeigen",
+          "vegetarians": "Wer isst vegetarisch?"
         },
         "data_description": {
           "dry_run": "Eingeschaltet lassen, bis ein Probeimport passt.",
@@ -91,7 +92,8 @@
           "forecast_days": "Gelernt aus eurem Verbrauch (mindestens 3 Ausbuchungen in 60 Tagen).",
           "food_preferences": "Z. B. „gemischt, oft vegetarisch, Kinder mögen keine Pilze“. Fließt in die Rezeptvorschläge ein.",
           "opengtindb_query_id": "Kostenlose ID von opengtindb.org – findet viele deutsche Handelsmarken, die in den offenen Datenbanken fehlen.",
-          "sidebar_panel": "Aus: stattdessen die Dashboard-Karte custom:speisekammer-card nutzen."
+          "sidebar_panel": "Aus: stattdessen die Dashboard-Karte custom:speisekammer-card nutzen.",
+          "vegetarians": "Namen mit Komma, z. B. „Antje“. Rezeptvorschläge mit Fleisch oder Fisch nennen dann gleich eine vegetarische Variante."
         }
       }
     }
@@ -292,6 +294,10 @@
         "config_entry_id": {
           "name": "Konto",
           "description": "Nur bei mehreren Picnic-Konten nötig."
+        },
+        "vegetarian": {
+          "name": "Ganz vegetarisch",
+          "description": "Nur ein vegetarisches Gericht vorschlagen."
         }
       }
     },

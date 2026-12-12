@@ -39,6 +39,7 @@ from .const import (
     ATTR_PRODUCT_IDS,
     ATTR_UPDATE_STOCK,
     ATTR_WISH,
+    ATTR_VEGETARIAN,
     CONF_AUTH_TOKEN,
     CONF_COUNTRY,
     CONF_GROCY_API_KEY,
@@ -133,6 +134,7 @@ SUGGEST_SCHEMA = vol.Schema(
         vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
         vol.Optional(ATTR_WISH): cv.string,
         vol.Optional(ATTR_ANOTHER, default=False): cv.boolean,
+        vol.Optional(ATTR_VEGETARIAN, default=False): cv.boolean,
     }
 )
 ANSWER_SCHEMA = vol.Schema(
@@ -259,7 +261,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     async def _suggest(call: ServiceCall) -> ServiceResponse:
         return await _coordinator(hass, call).recipes.async_voice_suggest(
-            call.data[ATTR_ANOTHER], call.data.get(ATTR_WISH)
+            call.data[ATTR_ANOTHER], call.data.get(ATTR_WISH), call.data[ATTR_VEGETARIAN]
         )
 
     async def _answer(call: ServiceCall) -> ServiceResponse:

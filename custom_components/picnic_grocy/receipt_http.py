@@ -195,7 +195,11 @@ class RecipeView(HomeAssistantView):
         try:
             if action == "suggest":
                 return self.json(
-                    await recipes.async_suggest(body.get("wish") or None, bool(body.get("another")))
+                    await recipes.async_suggest(
+                        body.get("wish") or None,
+                        bool(body.get("another")),
+                        bool(body.get("vegetarian")),
+                    )
                 )
             if action == "save":
                 return self.json(await recipes.async_save_current())

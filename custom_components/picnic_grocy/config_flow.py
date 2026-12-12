@@ -60,6 +60,7 @@ from .const import (
     OPT_FORECAST_TODO,
     OPT_PERSONS,
     OPT_WEEKDAY_MINUTES,
+    OPT_VEGETARIANS,
     OPT_OPENGTINDB,
     OPT_SIDEBAR,
     OPT_FRESH_KEYWORDS,
@@ -371,6 +372,7 @@ class PicnicGrocyOptionsFlow(OptionsFlow):
                     NumberSelectorConfig(min=1, max=12, step=1, mode=NumberSelectorMode.BOX)
                 ),
                 vol.Optional(OPT_FOOD_PREFS, default=current[OPT_FOOD_PREFS]): str,
+                vol.Optional(OPT_VEGETARIANS, default=current.get(OPT_VEGETARIANS, "")): str,
                 vol.Required(
                     OPT_WEEKDAY_MINUTES, default=current[OPT_WEEKDAY_MINUTES]
                 ): NumberSelector(

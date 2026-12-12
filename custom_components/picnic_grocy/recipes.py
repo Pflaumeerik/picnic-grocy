@@ -18,6 +18,7 @@ from .const import (
     OPT_AI_ENTITY,
     OPT_FOOD_PREFS,
     OPT_PERSONS,
+    OPT_VEGETARIANS,
     OPT_WEEKDAY_MINUTES,
 )
 from .grocy_api import GrocyError
@@ -36,6 +37,7 @@ RECIPE_JSON = """{{"title": "Name des Gerichts", "why": "ein kurzer Satz, warum 
  "ingredients": [{{"name": "Zutat", "amount": "200 g", "product_id": ID aus dem Vorrat oder null,
    "use": "all" wenn die Packung(en) aufgebraucht werden, "part" wenn nur ein Teil, "units": verbrauchte Packungen/Stück als Zahl}}],
  "missing": [{{"name": "Zutat, die fehlt", "amount": "1 Bund", "optional": true/false}}],
+ "veggie": "vegetarische Variante für die Vegetarier oder null",
  "steps": ["kurzer Arbeitsschritt", "…"]}}"""
 
 SUGGEST = """Du bist die Kochhilfe einer Familie. Schlage EIN Gericht für heute vor.
@@ -44,7 +46,7 @@ Regeln:
 - Höchstens 1–3 fehlende Zutaten, die man leicht besorgt; Grundzutaten wie Salz, Pfeffer, Öl, Wasser gelten als vorhanden.
 - Haushalt: {persons} Personen. Vorlieben: {prefs}. Zeit: {time_rule}.
 - Nicht vorschlagen (gerade schon genannt): {exclude}.
-{favorites}{wish}
+{veggie}{favorites}{wish}
 Antworte NUR mit JSON in dieser Form:
 """ + RECIPE_JSON + """
 
@@ -74,6 +76,11 @@ BRANDS = re.compile(
     r"^(edeka bio bio|edeka herzstücke|edeka genussmomente|edeka bio|edeka|gut&günstig|bio)\s+",
     re.IGNORECASE,
 )
+
+
+def vegetarian_names(text: str | None) -> list[str]:
+    """'Antje, Elina' → ['Antje', 'Elina']."""
+    return [n.strip() for n in re.split(r"[,;]| und ", text or "") if n.strip()]
 
 
 def spoken(name: str) -> str:
@@ -202,6 +209,7 @@ class RecipeManager:
             "ingredients": ingredients,
             "missing": missing,
             "steps": [str(s) for s in recipe.get("steps") or [] if s],
+            "veggie": _plain(str(recipe.get("veggie") or "")) or None,
         }
 
     def _entity(self) -> str:
@@ -209,7 +217,25 @@ class RecipeManager:
 
     # --- suggestions -------------------------------------------------------------
 
-    async def async_suggest(self, wish: str | None = None, another: bool = False) -> dict[str, Any]:
+    def _veggie_rule(self, vegetarian: bool) -> str:
+        """Prompt lines for vegetarians in the household, or a fully vegetarian dish."""
+        if vegetarian:
+            return "- Das ganze Gericht muss vegetarisch sein: kein Fleisch, keine Wurst, kein Fisch. \"veggie\" ist dann null.\n"
+        names = vegetarian_names(self.coordinator.options.get(OPT_VEGETARIANS))
+        if not names:
+            return ""
+        who = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " und " + names[-1]
+        return (
+            f"- {who} isst vegetarisch. Enthält das Gericht Fleisch, Wurst oder Fisch, beschreibe in "
+            f"\"veggie\" in einem kurzen Satz die vegetarische Variante für {who} "
+            "(was statt Fleisch/Fisch, am besten aus dem Vorrat, z. B. Tofu, Halloumi, Kichererbsen, "
+            "vegane Wurst), so dass es im selben Kochgang klappt. Fehlt dafür etwas, gehört es zu "
+            "\"missing\". Ist das Gericht ohnehin vegetarisch, ist \"veggie\" null.\n"
+        )
+
+    async def async_suggest(
+        self, wish: str | None = None, another: bool = False, vegetarian: bool = False
+    ) -> dict[str, Any]:
         stock_text, info = await self._stock()
         if not info:
             raise HomeAssistantError("Im Vorrat ist nichts eingetragen")
@@ -232,6 +258,7 @@ class RecipeManager:
                 prefs=opts.get(OPT_FOOD_PREFS) or "gemischte Küche, gern auch vegetarisch",
                 time_rule=self._time_rule(),
                 exclude=", ".join(self._exclude()) or "nichts",
+                veggie=self._veggie_rule(vegetarian),
                 favorites=favorites,
                 wish=f"- Wunsch: {wish}\n" if wish else "",
                 stock=stock_text,
@@ -239,6 +266,9 @@ class RecipeManager:
         )
         recipe = self._clean(answer, info)
         recipe["source"] = "suggestion"
+        recipe["vegetarian"] = vegetarian
+        if vegetarian:
+            recipe["veggie"] = None
         self.current = recipe
         self._shown.append((dt_util.utcnow(), recipe["title"]))
         return recipe
@@ -248,6 +278,8 @@ class RecipeManager:
         text = f"Wie wäre es mit {recipe['title']}?"
         if recipe["why"]:
             text += f" {recipe['why'].rstrip('.')}."
+        if recipe.get("veggie"):
+            text += f" {recipe['veggie'].rstrip('.')}."
         needed = [m["name"] for m in recipe["missing"] if not m["optional"]]
         if needed:
             names = needed[0] if len(needed) == 1 else ", ".join(needed[:-1]) + " und " + needed[-1]
@@ -255,8 +287,10 @@ class RecipeManager:
             return text, "cart"
         return text + " Alles andere ist da. Oder soll ich etwas anderes vorschlagen?", None
 
-    async def async_voice_suggest(self, another: bool = False, wish: str | None = None) -> dict[str, Any]:
-        recipe = await self.async_suggest(wish, another)
+    async def async_voice_suggest(
+        self, another: bool = False, wish: str | None = None, vegetarian: bool = False
+    ) -> dict[str, Any]:
+        recipe = await self.async_suggest(wish, another, vegetarian)
         speech, pending = self.speech_for(recipe)
         self.pending = {"type": pending, "at": dt_util.utcnow()} if pending else None
         return {"speech": speech, "recipe": recipe}

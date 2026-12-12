@@ -161,3 +161,28 @@ async def test_phone_scanner(hass: HomeAssistant) -> None:
     # assign to an existing product while using it up
     done = await pantry.async_scan_assign("4000000000099", "consume", product_id=2)
     assert grocy.barcodes["4000000000099"] == 2 and done["text"].startswith("Weidemilch: −1")
+
+
+async def test_recipe_vegetarian_variant_and_switch(hass: HomeAssistant) -> None:
+    from custom_components.picnic_grocy.recipes import vegetarian_names
+
+    assert vegetarian_names("Antje, Elina und Nils") == ["Antje", "Elina", "Nils"]
+    assert vegetarian_names("") == []
+    entry, _, grocy = await _setup(hass, {"vegetarians": "Antje"})
+    grocy.stock.append((1, {"amount": 1}))
+    calls = await _ai(hass, {
+        "title": "Spaghetti Bolognese", "why": "Geht schnell.", "minutes": 25, "servings": 4,
+        "ingredients": [{"name": "Spaghetti", "amount": "500 g", "product_id": 1, "use": "all"}],
+        "missing": [], "veggie": "Für Antje eine Portion mit veganem Hack.", "steps": ["Kochen"],
+    })
+    answer = await hass.services.async_call(DOMAIN, "suggest_recipe", {},
+                                            blocking=True, return_response=True)
+    assert "Antje isst vegetarisch" in calls[0]["instructions"]
+    assert answer["recipe"]["veggie"] == "Für Antje eine Portion mit veganem Hack."
+    assert "veganem Hack" in answer["speech"]
+
+    answer = await hass.services.async_call(DOMAIN, "suggest_recipe", {"vegetarian": True},
+                                            blocking=True, return_response=True)
+    assert "ganze Gericht muss vegetarisch" in calls[1]["instructions"]
+    assert "Antje isst" not in calls[1]["instructions"]
+    assert answer["recipe"]["vegetarian"] is True and answer["recipe"]["veggie"] is None

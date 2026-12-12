@@ -317,12 +317,16 @@ class PicnicGrocyReceipt extends HTMLElement {
 
   async suggest(another) {
     const wish = this.shadowRoot.querySelector("#wish")?.value || "";
+    const veg = this.shadowRoot.querySelector("#veggie");
+    if (veg && !another) this.veggie = veg.checked;
     this.cookBusy = "Ich überlege …";
     this.cookError = "";
     this.cooked = null;
     this.render();
     try {
-      this.recipe = await this.api("/recipe/suggest", { json: { wish, another } });
+      this.recipe = await this.api("/recipe/suggest", {
+        json: { wish, another, vegetarian: !!this.veggie },
+      });
     } catch (e) {
       this.cookError = e.message;
     }
@@ -391,6 +395,8 @@ class PicnicGrocyReceipt extends HTMLElement {
     return `<div class="card">
       <h2>${esc(r.title)}</h2>
       ${r.why ? `<p>${esc(r.why)}</p>` : ""}
+      ${r.vegetarian ? `<p class="hint">🥦 Ganz vegetarisch</p>` : ""}
+      ${r.veggie ? `<p class="veggie">🥦 ${esc(r.veggie)}</p>` : ""}
       <p class="hint">${r.minutes ? `⏱ ${r.minutes} Min.` : ""}${r.servings ? ` · 🍽 ${r.servings} Portionen` : ""}</p>
       ${ings ? `<h3>Aus dem Vorrat</h3><ul>${ings}</ul>` : ""}
       ${miss ? `<h3>Fehlt</h3><ul>${miss}</ul><button data-r="cart">🛒 Angehaktes in den Picnic-Warenkorb</button>` : ""}
@@ -425,6 +431,7 @@ class PicnicGrocyReceipt extends HTMLElement {
       : "";
     return `
       <input id="wish" placeholder="Wunsch (optional), z. B. „mit Nudeln“ oder „schnell“">
+      <label class="check"><input id="veggie" type="checkbox" ${this.veggie ? "checked" : ""}> 🥦 Ganz vegetarisch</label>
       <button id="suggest" class="primary wide">🍳 Was kann ich heute kochen?</button>
       ${this.cookBusy ? `<div class="center"><div class="spinner"></div><p>${esc(this.cookBusy)}</p></div>` : ""}
       ${this.cookError ? `<p class="err">⚠️ ${esc(this.cookError)}</p>` : ""}
@@ -946,6 +953,7 @@ class PicnicGrocyReceipt extends HTMLElement {
         .text { font-family: monospace; font-size:13px; color: var(--secondary-text-color); margin-bottom:6px; }
         .line { display:flex; gap:10px; } .line label, .line select { flex:1; } .line input[type=number] { width:80px; flex:0 0 80px; }
         .hint { color: var(--secondary-text-color); font-size:14px; }
+        .veggie { background: rgba(76,175,80,.12); border-left: 3px solid #4caf50; padding: 6px 10px; border-radius: 6px; }
         h2 { margin:6px 0; font-size:21px; } h3 { margin:18px 0 6px; font-size:16px; }
         .actions, .acts { display:flex; gap:10px; flex-wrap:wrap; margin-top:10px; }
         .sticky { position:sticky; bottom:0; padding:12px 0; background: var(--primary-background-color); }
