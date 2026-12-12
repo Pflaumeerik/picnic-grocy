@@ -164,25 +164,27 @@ async def test_phone_scanner(hass: HomeAssistant) -> None:
 
 
 async def test_recipe_vegetarian_variant_and_switch(hass: HomeAssistant) -> None:
-    from custom_components.picnic_grocy.recipes import vegetarian_names
-
-    assert vegetarian_names("Antje, Elina und Nils") == ["Antje", "Elina", "Nils"]
-    assert vegetarian_names("") == []
-    entry, _, grocy = await _setup(hass, {"vegetarians": "Antje"})
+    entry, _, grocy = await _setup(hass, {"veggie_variant": True})
     grocy.stock.append((1, {"amount": 1}))
     calls = await _ai(hass, {
         "title": "Spaghetti Bolognese", "why": "Geht schnell.", "minutes": 25, "servings": 4,
         "ingredients": [{"name": "Spaghetti", "amount": "500 g", "product_id": 1, "use": "all"}],
-        "missing": [], "veggie": "Für Antje eine Portion mit veganem Hack.", "steps": ["Kochen"],
+        "missing": [], "veggie": "Vegetarisch: eine Portion mit veganem Hack.", "steps": ["Kochen"],
     })
     answer = await hass.services.async_call(DOMAIN, "suggest_recipe", {},
                                             blocking=True, return_response=True)
-    assert "Antje isst vegetarisch" in calls[0]["instructions"]
-    assert answer["recipe"]["veggie"] == "Für Antje eine Portion mit veganem Hack."
+    assert "isst jemand vegetarisch" in calls[0]["instructions"]
+    assert "keine Namen" in calls[0]["instructions"]
+    assert answer["recipe"]["veggie"] == "Vegetarisch: eine Portion mit veganem Hack."
     assert "veganem Hack" in answer["speech"]
 
     answer = await hass.services.async_call(DOMAIN, "suggest_recipe", {"vegetarian": True},
                                             blocking=True, return_response=True)
     assert "ganze Gericht muss vegetarisch" in calls[1]["instructions"]
-    assert "Antje isst" not in calls[1]["instructions"]
+    assert "isst jemand" not in calls[1]["instructions"]
     assert answer["recipe"]["vegetarian"] is True and answer["recipe"]["veggie"] is None
+
+
+async def test_old_vegetarian_names_option_still_on(hass: HomeAssistant) -> None:
+    entry, _, _ = await _setup(hass, {"vegetarians": "Antje"})
+    assert "isst jemand vegetarisch" in entry.runtime_data.recipes._veggie_rule(False)

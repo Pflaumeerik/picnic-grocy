@@ -146,4 +146,4 @@ MIT
 
 **Barcodes der Picnic-Produkte vorab (ab 0.14.0):** Knopf „Barcodes der Picnic-Produkte suchen“ bzw. `picnic_grocy.find_eans`. Für jedes Picnic-Produkt ohne EAN sucht die Integration bei Open Food Facts nach dem Namen und lässt jeden passenden Barcode von Picnic bestätigen. Gespeichert wird nur, was Picnic genau diesem Artikel zuordnet. Neue Produkte aus Picnic-Lieferungen werden automatisch gesucht.
 
-**Vegetarier im Haushalt (ab 0.15.0):** Option „Wer isst vegetarisch?“ (z. B. „Antje“). Schlägt die KI ein Gericht mit Fleisch oder Fisch vor, nennt sie gleich eine vegetarische Variante für diese Person(en), die im selben Kochgang klappt (Karte, Sprachantwort). Im Reiter Kochen gibt es zusätzlich den Schalter „🥦 Ganz vegetarisch“ (`suggest_recipe` mit `vegetarian: true`).
+**Vegetarier im Haushalt (ab 0.15.0):** Option „Jemand isst vegetarisch“. Schlägt die KI ein Gericht mit Fleisch oder Fisch vor, nennt sie gleich eine vegetarische Variante, die im selben Kochgang klappt (Karte, Sprachantwort), ohne Namen. Im Reiter Kochen gibt es zusätzlich den Schalter „🥦 Ganz vegetarisch“ (`suggest_recipe` mit `vegetarian: true`).

@@ -19,6 +19,7 @@ from .const import (
     OPT_FOOD_PREFS,
     OPT_PERSONS,
     OPT_VEGETARIANS,
+    OPT_VEGGIE_VARIANT,
     OPT_WEEKDAY_MINUTES,
 )
 from .grocy_api import GrocyError
@@ -76,11 +77,6 @@ BRANDS = re.compile(
     r"^(edeka bio bio|edeka herzstücke|edeka genussmomente|edeka bio|edeka|gut&günstig|bio)\s+",
     re.IGNORECASE,
 )
-
-
-def vegetarian_names(text: str | None) -> list[str]:
-    """'Antje, Elina' → ['Antje', 'Elina']."""
-    return [n.strip() for n in re.split(r"[,;]| und ", text or "") if n.strip()]
 
 
 def spoken(name: str) -> str:
@@ -221,15 +217,15 @@ class RecipeManager:
         """Prompt lines for vegetarians in the household, or a fully vegetarian dish."""
         if vegetarian:
             return "- Das ganze Gericht muss vegetarisch sein: kein Fleisch, keine Wurst, kein Fisch. \"veggie\" ist dann null.\n"
-        names = vegetarian_names(self.coordinator.options.get(OPT_VEGETARIANS))
-        if not names:
+        opts = self.coordinator.options
+        if not (opts.get(OPT_VEGGIE_VARIANT) or opts.get(OPT_VEGETARIANS)):
             return ""
-        who = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " und " + names[-1]
         return (
-            f"- {who} isst vegetarisch. Enthält das Gericht Fleisch, Wurst oder Fisch, beschreibe in "
-            f"\"veggie\" in einem kurzen Satz die vegetarische Variante für {who} "
-            "(was statt Fleisch/Fisch, am besten aus dem Vorrat, z. B. Tofu, Halloumi, Kichererbsen, "
-            "vegane Wurst), so dass es im selben Kochgang klappt. Fehlt dafür etwas, gehört es zu "
+            "- Im Haushalt isst jemand vegetarisch. Enthält das Gericht Fleisch, Wurst oder Fisch, "
+            "beschreibe in \"veggie\" in einem kurzen Satz die vegetarische Variante (was statt "
+            "Fleisch/Fisch, am besten aus dem Vorrat, z. B. Tofu, Halloumi, Kichererbsen, vegane "
+            "Wurst), so dass es im selben Kochgang klappt. Beginne mit \"Vegetarisch:\" und nenne "
+            "keine Namen, auch nicht in den Arbeitsschritten. Fehlt dafür etwas, gehört es zu "
             "\"missing\". Ist das Gericht ohnehin vegetarisch, ist \"veggie\" null.\n"
         )
 

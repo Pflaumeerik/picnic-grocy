@@ -78,7 +78,7 @@
           "weekday_minutes": "Max. Kochzeit werktags (Minuten)",
           "opengtindb_query_id": "opengtindb.org-Zugangs-ID (optional)",
           "sidebar_panel": "„Speisekammer“ in der Seitenleiste zeigen",
-          "vegetarians": "Wer isst vegetarisch?"
+          "veggie_variant": "Jemand isst vegetarisch"
         },
         "data_description": {
           "dry_run": "Eingeschaltet lassen, bis ein Probeimport passt.",
@@ -93,7 +93,7 @@
           "food_preferences": "Z. B. „gemischt, oft vegetarisch, Kinder mögen keine Pilze“. Fließt in die Rezeptvorschläge ein.",
           "opengtindb_query_id": "Kostenlose ID von opengtindb.org – findet viele deutsche Handelsmarken, die in den offenen Datenbanken fehlen.",
           "sidebar_panel": "Aus: stattdessen die Dashboard-Karte custom:speisekammer-card nutzen.",
-          "vegetarians": "Namen mit Komma, z. B. „Antje“. Rezeptvorschläge mit Fleisch oder Fisch nennen dann gleich eine vegetarische Variante."
+          "veggie_variant": "Rezeptvorschläge mit Fleisch oder Fisch nennen dann gleich eine vegetarische Variante für den selben Kochgang."
         }
       }
     }

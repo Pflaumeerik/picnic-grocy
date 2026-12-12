@@ -78,7 +78,7 @@
           "weekday_minutes": "Max. cooking time on weekdays (minutes)",
           "opengtindb_query_id": "opengtindb.org query ID (optional)",
           "sidebar_panel": "Show \"Speisekammer\" in the sidebar",
-          "vegetarians": "Who eats vegetarian?"
+          "veggie_variant": "Someone eats vegetarian"
         },
         "data_description": {
           "dry_run": "Leave on until a test import looks right.",
@@ -93,7 +93,7 @@
           "food_preferences": "E.g. 'mixed, often vegetarian, kids don't like mushrooms'. Used for recipe ideas.",
           "opengtindb_query_id": "Free ID from opengtindb.org – finds many German store brands the open databases miss.",
           "sidebar_panel": "Off: use the dashboard card custom:speisekammer-card instead.",
-          "vegetarians": "Names separated by commas. Suggestions with meat or fish then include a vegetarian variant."
+          "veggie_variant": "Suggestions with meat or fish then include a vegetarian variant cooked alongside."
         }
       }
     }
