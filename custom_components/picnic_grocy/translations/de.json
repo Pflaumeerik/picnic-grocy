@@ -122,6 +122,9 @@
       },
       "refresh_cart": {
         "name": "Warenkorb aktualisieren"
+      },
+      "find_eans": {
+        "name": "Barcodes der Picnic-Produkte suchen"
       }
     }
   },
@@ -331,6 +334,32 @@
         "name": {
           "name": "Name",
           "description": "Produktname"
+        }
+      }
+    },
+    "find_eans": {
+      "name": "Barcodes der Picnic-Produkte suchen",
+      "description": "Sucht bei Open Food Facts den Laden-Barcode (EAN) aller Picnic-Produkte ohne Barcode und speichert ihn, wenn Picnic ihn bestätigt. Läuft im Hintergrund und meldet sich mit einer Benachrichtigung.",
+      "fields": {
+        "product_ids": {
+          "name": "Produkt-IDs",
+          "description": "Nur diese Produkte. Leer = alle Picnic-Produkte ohne Barcode."
+        },
+        "retry": {
+          "name": "Erneut versuchen",
+          "description": "Auch Produkte, für die in den letzten 30 Tagen nichts gefunden wurde."
+        },
+        "wait": {
+          "name": "Auf Ergebnis warten",
+          "description": "Sofort ausführen und das Ergebnis zurückgeben statt einer Benachrichtigung."
+        },
+        "trace": {
+          "name": "Diagnose",
+          "description": "Gibt Picnics Antworten auf die ersten Prüfungen zurück (wartet auf das Ergebnis)."
+        },
+        "config_entry_id": {
+          "name": "Konto",
+          "description": "Nur bei mehreren Picnic-Konten nötig."
         }
       }
     }

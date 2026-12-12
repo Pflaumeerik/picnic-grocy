@@ -19,7 +19,9 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     coordinator = entry.runtime_data
-    async_add_entities([CheckNowButton(coordinator), RefreshCartButton(coordinator)])
+    async_add_entities(
+        [CheckNowButton(coordinator), RefreshCartButton(coordinator), FindEansButton(coordinator)]
+    )
 
 
 class CheckNowButton(CoordinatorEntity[PicnicGrocyCoordinator], ButtonEntity):
@@ -60,3 +62,18 @@ class RefreshCartButton(CheckNowButton):
 
     async def async_press(self) -> None:
         await self.coordinator.cart.async_refresh()
+
+
+class FindEansButton(CheckNowButton):
+    """Search the shop barcodes of all Picnic products (runs in the background)."""
+
+    _attr_translation_key = "find_eans"
+
+    def __init__(self, coordinator: PicnicGrocyCoordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.config_entry.entry_id}_find_eans"
+        self._attr_icon = "mdi:barcode-scan"
+
+    async def async_press(self) -> None:
+        if self.coordinator.eans is not None and not self.coordinator.eans.running:
+            self.coordinator.eans.start()

@@ -53,6 +53,11 @@ Picnic's cart is available in Home Assistant:
 - **`picnic_grocy.lookup_barcode`** (`barcode`, `assign`): finds the Grocy product for a shop barcode (EAN). First Grocy itself, then Picnic: Picnic resolves the EAN to its article ID, which maps exactly to the Grocy product with barcode `picnic:<id>`. With `assign: true` the EAN is then saved in Grocy. If that fails, the product name from [Open Food Facts](https://world.openfoodfacts.org) is used to suggest similar Grocy products.
 - The cart sensor and `get_cart` show for every article how much is still in stock (`in_stock`, `best_before_date`) and list them under `already_at_home`. `add_to_cart` returns `in_stock` too.
 
+## Barcodes of Picnic products ahead of scanning (since 0.14.0)
+
+- **`picnic_grocy.find_eans`** (button "Find barcodes of Picnic products"): Picnic never says which EAN an article has, but it maps an EAN to its article. So for every Grocy product with a `picnic:<id>` barcode and no EAN, Open Food Facts is searched by name, and each plausible EAN is checked with Picnic. Only an EAN that Picnic maps to exactly this article is saved (note "EAN über Picnic bestätigt"). Runs in the background and reports with a notification; products without a result are retried after 30 days (`retry: true` forces it). New products from a Picnic delivery are searched automatically. `trace: true` returns Picnic's answers for diagnosis.
+- Fix: Picnic article links that contain "storefront" are no longer mistaken for "unknown barcode".
+
 ## Shop receipts (since 0.5.0)
 
 A sidebar panel **"Kassenbon"** (for all users, also non-admins): take a photo of a receipt from any shop, an AI Task entity (e.g. Google Gemini) reads it, you check and correct the lines (product, amount, price) and book them into Grocy – with price, purchase date and the shop as shopping location. Unknown lines can be created as new products. The AI gets your Grocy product list, so abbreviations like "BIO VOLLM 3,8%" map to your products.
@@ -138,3 +143,5 @@ MIT
 **Als Dashboard-Karte (ab 0.12.0):** Dieselbe Oberfläche gibt es als Karte `type: custom:speisekammer-card` (optional `tab: vorrat | kochen | erfassen`), z. B. als Unterseite eines Küchen-Dashboards. Die Integration lädt die Karte selbst, eine Ressource muss nicht eingetragen werden.
 
 **Handy als Scanner (ab 0.13.0):** Im Reiter Erfassen gibt es „📷 ➖ Verbraucht“ und „📷 ➕ Eingekauft“. In der Home-Assistant-App öffnet sich deren eingebauter Barcode-Scanner (mehrere Packungen nacheinander), im Browser die Kamera (BarcodeDetector), sonst Eintippen. Bekannte Produkte werden sofort −1/+1 gebucht; unbekannte zeigen den gefundenen Namen zum Anlegen oder eine Auswahl zum Zuordnen. API: `POST /api/picnic_grocy/scan/lookup` und `/scan/assign`.
+
+**Barcodes der Picnic-Produkte vorab (ab 0.14.0):** Knopf „Barcodes der Picnic-Produkte suchen“ bzw. `picnic_grocy.find_eans`. Für jedes Picnic-Produkt ohne EAN sucht die Integration bei Open Food Facts nach dem Namen und lässt jeden passenden Barcode von Picnic bestätigen. Gespeichert wird nur, was Picnic genau diesem Artikel zuordnet. Neue Produkte aus Picnic-Lieferungen werden automatisch gesucht.

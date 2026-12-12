@@ -122,6 +122,9 @@
       },
       "refresh_cart": {
         "name": "Refresh cart"
+      },
+      "find_eans": {
+        "name": "Find barcodes of Picnic products"
       }
     }
   },
@@ -331,6 +334,32 @@
         "name": {
           "name": "Name",
           "description": "Product name"
+        }
+      }
+    },
+    "find_eans": {
+      "name": "Find barcodes of Picnic products",
+      "description": "Searches Open Food Facts for the shop barcode (EAN) of every Picnic product that has none yet and saves it when Picnic confirms it. Runs in the background and reports with a notification.",
+      "fields": {
+        "product_ids": {
+          "name": "Product IDs",
+          "description": "Only these products. Empty = all Picnic products without barcode."
+        },
+        "retry": {
+          "name": "Retry",
+          "description": "Also products that found nothing in the last 30 days."
+        },
+        "wait": {
+          "name": "Wait for result",
+          "description": "Run now and return the result instead of a notification."
+        },
+        "trace": {
+          "name": "Diagnosis",
+          "description": "Return Picnic's answers for the first checks (implies wait)."
+        },
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Only needed with several Picnic accounts."
         }
       }
     }

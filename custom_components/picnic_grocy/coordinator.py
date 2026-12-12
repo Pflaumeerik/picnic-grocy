@@ -67,6 +67,7 @@ class PicnicGrocyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.forecast: Any = None  # ForecastCoordinator, set in async_setup_entry
         self.pantry: Any = None  # PantryManager
         self.recipes: Any = None  # RecipeManager
+        self.eans: Any = None  # EanFinder
 
     @property
     def options(self) -> dict[str, Any]:
@@ -233,6 +234,12 @@ class PicnicGrocyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     await self.pantry.async_fetch_pictures(product_ids)
                 except HomeAssistantError as err:
                     _LOGGER.debug("Pictures for new products failed: %s", err)
+            if self.eans is not None:
+                # Shop barcodes for the new Picnic products, so a scan finds them.
+                try:
+                    await self.eans.async_run(product_ids)
+                except HomeAssistantError as err:
+                    _LOGGER.debug("EAN search for new products failed: %s", err)
             if not use_ai:
                 return
             try:

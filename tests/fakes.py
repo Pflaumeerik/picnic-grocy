@@ -212,5 +212,7 @@ class FakePicnic:
     async def image(self, image_id):
         return b"png-" + image_id.encode()
 
-    async def article_id_by_gtin(self, gtin):
+    async def article_id_by_gtin(self, gtin, trace=None):
+        if trace is not None:
+            trace.append(f"302 {self.gtins.get(gtin)}")
         return self.gtins.get(gtin)

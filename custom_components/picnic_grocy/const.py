@@ -114,5 +114,9 @@ ATTR_FORCE: Final = "force"
 ATTR_NAME: Final = "name"
 ATTR_BARCODE: Final = "barcode"
 ATTR_ASSIGN: Final = "assign"
+SERVICE_FIND_EANS: Final = "find_eans"
+ATTR_RETRY: Final = "retry"
+ATTR_WAIT: Final = "wait"
+ATTR_TRACE: Final = "trace"
 
 STORAGE_VERSION: Final = 1

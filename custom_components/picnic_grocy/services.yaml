@@ -163,6 +163,32 @@ fetch_pictures:
       selector:
         config_entry:
           integration: picnic_grocy
+find_eans:
+  fields:
+    product_ids:
+      required: false
+      selector:
+        object:
+    retry:
+      required: false
+      default: false
+      selector:
+        boolean:
+    wait:
+      required: false
+      default: false
+      selector:
+        boolean:
+    trace:
+      required: false
+      default: false
+      selector:
+        boolean:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: picnic_grocy
 suggest_recipe:
   fields:
     wish:

@@ -35,6 +35,10 @@
     },
     "create_from_barcode": {
       "service": "mdi:barcode-scan"
+    },
+    "find_eans": {
+      "service": "mdi:barcode-scan"
     }
-  }
+  },
+  "entity": {}
 }

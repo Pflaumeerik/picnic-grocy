@@ -8,6 +8,7 @@ it never conflicts with the version Home Assistant's own Picnic integration pins
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from hashlib import md5
 from typing import Any
@@ -191,27 +192,36 @@ class PicnicClient:
         except aiohttp.ClientError:
             return None
 
-    async def article_id_by_gtin(self, gtin: str, max_redirects: int = 6) -> str | None:
+    async def article_id_by_gtin(
+        self, gtin: str, max_redirects: int = 6, trace: list[str] | None = None
+    ) -> str | None:
         """Picnic article ID for a barcode (EAN/GTIN), or None if Picnic doesn't know it.
 
         Picnic's QR links (picnic.app/<country>/qr/gtin/<ean>) redirect to the
-        article page; its ID sits in the redirect target after ';id='.
+        article page; its ID sits in a redirect target after ';id=' (or '?id=').
+        Unknown barcodes end on the plain storefront link. The ID is checked
+        before the storefront test, because article links may contain
+        'storefront' as well. With trace, every hop is appended for diagnosis.
         """
         url = f"https://picnic.app/{self._country}/qr/gtin/{gtin.strip()}"
+        headers = {k: v for k, v in _HEADERS.items() if k != "Content-Type"}
         try:
             for _ in range(max_redirects):
-                if ";id=" in url:
-                    return url.split(";id=", 1)[1].split(";", 1)[0].split("?", 1)[0] or None
+                if article_id := _article_id_from_link(url):
+                    return article_id
                 async with self._session.get(
-                    url,
-                    headers={"User-Agent": _HEADERS["User-Agent"]},
-                    allow_redirects=False,
-                    timeout=_TIMEOUT,
+                    url, headers=headers, allow_redirects=False, timeout=_TIMEOUT
                 ) as resp:
                     location = resp.headers.get("Location")
-                if not location or "storefront" in location:
+                    if trace is not None:
+                        trace.append(f"{resp.status} {location or '-'}")
+                if not location:
                     return None
                 url = str(resp.url.join(URL(location)))
+                if article_id := _article_id_from_link(url):
+                    return article_id
+                if url.split("?", 1)[0].rstrip("/").endswith("/storefront"):
+                    return None
         except aiohttp.ClientError as err:
             raise PicnicError(f"Connection error: {err}") from err
         return None
@@ -236,6 +246,15 @@ class PicnicClient:
             "POST", "/cart/remove_product", {"product_id": product_id, "count": count}
         )
         return data if isinstance(data, dict) else {}
+
+
+_LINK_ID = re.compile(r"(?:;|[?&])id=([A-Za-z0-9_-]+)")
+
+
+def _article_id_from_link(url: str) -> str | None:
+    """Article ID in a Picnic app link such as .../product;id=s1018231."""
+    match = _LINK_ID.search(url)
+    return match.group(1) if match else None
 
 
 def _line_total(line: dict[str, Any]) -> int | None:

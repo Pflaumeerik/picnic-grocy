@@ -56,8 +56,13 @@ from .const import (
     SERVICE_RECIPE_COOKED,
     SERVICE_REMOVE_FROM_CART,
     SERVICE_SUGGEST_RECIPE,
+    SERVICE_FIND_EANS,
+    ATTR_RETRY,
+    ATTR_TRACE,
+    ATTR_WAIT,
 )
 from .coordinator import PicnicGrocyCoordinator
+from .ean_finder import EanFinder
 from .forecast import ForecastCoordinator
 from .grocy_api import GrocyClient
 from .picnic_api import PicnicClient
@@ -138,6 +143,16 @@ CREATE_SCHEMA = vol.Schema(
         vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
         vol.Required(ATTR_BARCODE): cv.string,
         vol.Required(ATTR_NAME): cv.string,
+    }
+)
+
+FIND_EANS_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+        vol.Optional(ATTR_PRODUCT_IDS): vol.All(cv.ensure_list, [vol.Coerce(int)]),
+        vol.Optional(ATTR_RETRY, default=False): cv.boolean,
+        vol.Optional(ATTR_WAIT, default=False): cv.boolean,
+        vol.Optional(ATTR_TRACE, default=False): cv.boolean,
     }
 )
 
@@ -231,6 +246,17 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             call.data.get(ATTR_PRODUCT_IDS), call.data[ATTR_FORCE]
         )
 
+    async def _find_eans(call: ServiceCall) -> ServiceResponse:
+        finder = _coordinator(hass, call).eans
+        ids = call.data.get(ATTR_PRODUCT_IDS)
+        if call.data[ATTR_WAIT] or call.data[ATTR_TRACE]:
+            return await finder.async_run(ids, call.data[ATTR_RETRY], call.data[ATTR_TRACE])
+        if finder.running:
+            return {"started": False, "already_running": True}
+        todo = await finder.async_todo(ids, call.data[ATTR_RETRY])
+        finder.start(ids, call.data[ATTR_RETRY])
+        return {"started": True, "products": len(todo)}
+
     async def _suggest(call: ServiceCall) -> ServiceResponse:
         return await _coordinator(hass, call).recipes.async_voice_suggest(
             call.data[ATTR_ANOTHER], call.data.get(ATTR_WISH)
@@ -252,6 +278,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         (SERVICE_ESTIMATE_BEST_BEFORE, _estimate, ESTIMATE_SCHEMA, SupportsResponse.OPTIONAL),
         (SERVICE_GET_FORECAST, _forecast, CART_GET_SCHEMA, SupportsResponse.ONLY),
         (SERVICE_FETCH_PICTURES, _pictures, PICTURES_SCHEMA, SupportsResponse.OPTIONAL),
+        (SERVICE_FIND_EANS, _find_eans, FIND_EANS_SCHEMA, SupportsResponse.OPTIONAL),
         (SERVICE_SUGGEST_RECIPE, _suggest, SUGGEST_SCHEMA, SupportsResponse.ONLY),
         (SERVICE_RECIPE_ANSWER, _answer, ANSWER_SCHEMA, SupportsResponse.ONLY),
         (SERVICE_RECIPE_COOKED, _cooked, CART_GET_SCHEMA, SupportsResponse.ONLY),
@@ -285,6 +312,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: PicnicGrocyConfigEntry) 
     await coordinator.forecast.async_refresh()
     coordinator.pantry = PantryManager(coordinator)
     coordinator.recipes = RecipeManager(coordinator)
+    coordinator.eans = EanFinder(coordinator)
     await coordinator.recipes.async_load()
     coordinator.receipts = ReceiptManager(hass, coordinator)
     await coordinator.receipts.async_cleanup()
