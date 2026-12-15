@@ -213,6 +213,10 @@ class PantryManager:
         return await self._book_scan(pid, pname, mode, stock)
 
     async def _book_scan(self, pid: int, name: str | None, mode: str, stock: float) -> dict[str, Any]:
+        if mode == "count":
+            # Inventory: only identify the product, the panel counts and books at the end.
+            return {"status": "found", "mode": mode, "product_id": pid, "name": name,
+                    "amount": stock, "text": name or f"Produkt {pid}"}
         if mode == "add":
             await self.async_action(pid, "add")
             return {"status": "done", "mode": mode, "product_id": pid, "name": name,
@@ -223,6 +227,63 @@ class PantryManager:
         await self.async_action(pid, "consume")
         return {"status": "done", "mode": mode, "product_id": pid, "name": name,
                 "amount": stock - 1, "text": f"{name}: −1 (noch {_num(stock - 1)})"}
+
+    # ---- inventory ------------------------------------------------------
+
+    async def async_inventory(
+        self, location_id: int | None, counts: list[dict[str, Any]], zero: list[int] | None = None
+    ) -> dict[str, Any]:
+        """Full inventory of one location: set every counted product to its counted amount.
+
+        counts: [{"product_id": 3, "amount": 2}, ...]; zero: products that were expected
+        at the location but not found (set to 0). Unchanged amounts are skipped.
+        """
+        try:
+            stock = {
+                int(r["product_id"]): float(r.get("amount") or 0)
+                for r in await self.grocy.stock_overview()
+            }
+            products = {int(p["id"]): p for p in await self.grocy.products()}
+        except GrocyError as err:
+            raise HomeAssistantError(f"Grocy: {err}") from err
+        wanted: dict[int, float] = {}
+        for row in counts or []:
+            try:
+                pid = int(row["product_id"])
+                wanted[pid] = max(0.0, float(row.get("amount") or 0))
+            except (KeyError, TypeError, ValueError):
+                continue
+        for pid in zero or []:
+            try:
+                wanted.setdefault(int(pid), 0.0)
+            except (TypeError, ValueError):
+                continue
+        today = date.today()
+        changed, same, failed = [], 0, []
+        for pid, amount in wanted.items():
+            product = products.get(pid)
+            if product is None:
+                failed.append({"name": f"Produkt {pid}", "message": "gibt es nicht mehr"})
+                continue
+            before = stock.get(pid, 0.0)
+            if abs(before - amount) < 0.001:
+                same += 1
+                continue
+            days = product.get("default_best_before_days")
+            fields: dict[str, Any] = {
+                "new_amount": amount,
+                "best_before_date": best_before(int(days) if days not in (None, "") else 0, today),
+            }
+            if location_id:
+                fields["location_id"] = int(location_id)
+            try:
+                await self.grocy.inventory(pid, fields)
+                changed.append({"name": product.get("name"), "before": before, "after": amount})
+            except GrocyError as err:
+                failed.append({"name": product.get("name"), "message": str(err)})
+        _LOGGER.info("Inventory location %s: %s changed, %s unchanged, %s failed",
+                     location_id, len(changed), same, len(failed))
+        return {"changed": changed, "unchanged": same, "failed": failed}
 
     async def _product(self, product_id: int) -> dict[str, Any]:
         for p in await self.grocy.products():

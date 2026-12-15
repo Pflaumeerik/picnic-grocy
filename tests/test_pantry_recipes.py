@@ -188,3 +188,27 @@ async def test_recipe_vegetarian_variant_and_switch(hass: HomeAssistant) -> None
 async def test_old_vegetarian_names_option_still_on(hass: HomeAssistant) -> None:
     entry, _, _ = await _setup(hass, {"vegetarians": "Antje"})
     assert "isst jemand vegetarisch" in entry.runtime_data.recipes._veggie_rule(False)
+
+
+async def test_inventory_count_scan_and_book(hass: HomeAssistant) -> None:
+    entry, _picnic, grocy = await _setup(hass)
+    pantry = entry.runtime_data.pantry
+    grocy.prods[2] = {"id": 2, "name": "Weidemilch", "default_best_before_days": 7, "location_id": 2}
+    grocy.prods[3] = {"id": 3, "name": "Butter", "default_best_before_days": 30, "location_id": 2}
+    grocy.barcodes["4000000000001"] = 2
+    grocy.stock.append((2, {"amount": 2}))
+    grocy.stock.append((3, {"amount": 1}))
+    grocy.stock.append((1, {"amount": 4}))
+
+    # counting only identifies the product, nothing is booked
+    found = await pantry.async_scan("4000000000001", "count")
+    assert found["status"] == "found" and found["product_id"] == 2 and found["amount"] == 2
+    assert grocy.consumed == [] and len(grocy.stock) == 3
+
+    result = await pantry.async_inventory(
+        2, [{"product_id": 2, "amount": 3}, {"product_id": 1, "amount": 4}], zero=[3]
+    )
+    assert grocy.inventoried[2]["new_amount"] == 3 and grocy.inventoried[2]["location_id"] == 2
+    assert grocy.inventoried[3]["new_amount"] == 0
+    assert 1 not in grocy.inventoried  # unchanged amount is skipped
+    assert result["unchanged"] == 1 and len(result["changed"]) == 2 and not result["failed"]

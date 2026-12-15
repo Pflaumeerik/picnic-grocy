@@ -2,6 +2,7 @@
 //   Vorrat:   what is at home (pictures, by location, expiring first) + quick actions
 //   Kochen:   recipe ideas from the stock, favourites, "Gekocht" booking
 //   Erfassen: receipt photo, shelf photo (inventory), recipe check
+//   Inventur: count one location after the other (list, phone scan, shelf photo)
 // Plain web component, no build step. Uses the logged-in HA user (hass.fetchWithAuth).
 
 const API = "/api/picnic_grocy";
@@ -67,6 +68,7 @@ class PicnicGrocyReceipt extends HTMLElement {
     this.search = "";
     this.detail = null;
     this.pics = new Map(); // product id -> object URL | "none"
+    this.inv = null; // full inventory of one location (see invHtml)
     // cook tab
     this.recipe = null;
     this.favorites = [];
@@ -177,7 +179,7 @@ class PicnicGrocyReceipt extends HTMLElement {
       .join("");
     return `
       <input id="search" type="search" placeholder="🔍 Suchen, z. B. Quark" value="${esc(this.search)}">
-      <div class="chips">${chips}</div>
+      <div class="chips">${chips}<button class="chip inv" id="invstart">📋 Inventur</button></div>
       <div id="list">${this.listHtml()}</div>`;
   }
 
@@ -648,6 +650,291 @@ class PicnicGrocyReceipt extends HTMLElement {
 
   // ---------------------------------------------------------------- render
 
+  // ---------------------------------------------------------------- inventory
+  // One location after the other: everything that should be there is listed with
+  // its old amount; count it (− / + / "stimmt"), scan with the phone or take a
+  // shelf photo. "Lagerort fertig" sets the counted amounts in Grocy; products
+  // nobody counted are set to 0 only after asking.
+
+  startInventory() {
+    this.detail = null;
+    this.inv = { loc: null, counts: {}, extra: {}, notes: [], busy: "", confirm: false, result: null, products: null };
+    this.render();
+  }
+
+  invItems() {
+    const inv = this.inv;
+    const own = (this.stock?.products || []).filter((p) => String(p.location_id) === String(inv.loc));
+    const ids = new Set(own.map((p) => p.id));
+    const extra = Object.values(inv.extra).filter((p) => !ids.has(p.id));
+    return [...own, ...extra];
+  }
+
+  invSet(id, amount) {
+    this.inv.counts[id] = Math.max(0, Math.round(Number(amount) * 10) / 10);
+  }
+
+  invAddProduct(id, name, before, add = 1) {
+    const inv = this.inv;
+    const known = (this.stock?.products || []).find((p) => p.id === id);
+    if (!known && !inv.extra[id]) {
+      inv.extra[id] = { id, name: name || `Produkt ${id}`, amount: Number(before) || 0, emoji: "🛒", picture: false, extra: true };
+    } else if (known && String(known.location_id) !== String(inv.loc) && !inv.extra[id]) {
+      inv.extra[id] = { ...known, extra: true };
+    }
+    const now = inv.counts[id];
+    this.invSet(id, (now == null ? 0 : now) + add);
+    return inv.counts[id];
+  }
+
+  invHtml() {
+    const inv = this.inv;
+    if (!this.stock) return `<div class="center"><div class="spinner"></div></div>`;
+    if (inv.result) {
+      const r = inv.result;
+      const nextLocs = this.stock.locations.filter((l) => !inv.done?.includes(l.id));
+      return `<div class="center">
+        <p class="ok">✅ ${r.changed.length} Produkte angepasst, ${r.unchanged} stimmten schon.</p>
+        ${r.changed.length ? `<ul class="invlist">${r.changed.map((c) => `<li>${esc(short(c.name))}: ${num(c.before)} → <b>${num(c.after)}</b></li>`).join("")}</ul>` : ""}
+        ${r.failed.length ? `<p class="err">Nicht geklappt: ${r.failed.map((f) => esc(f.name)).join(", ")}</p>` : ""}
+        ${nextLocs.length ? `<button id="invnext" class="primary wide">Nächster Lagerort</button>` : ""}
+        <button id="invend" class="wide">Inventur beenden</button></div>`;
+    }
+    if (inv.loc == null) {
+      const all = this.stock.products;
+      const locs = this.stock.locations
+        .map((l) => {
+          const n = all.filter((p) => p.location_id === l.id).length;
+          const done = inv.done?.includes(l.id) ? " ✅" : "";
+          return `<button class="wide" data-invloc="${l.id}">${esc(l.name)} <span class="hint">${n} Produkte${done}</span></button>`;
+        })
+        .join("");
+      return `<h2>📋 Inventur</h2>
+        <p class="hint">Wähle den Lagerort, den du jetzt durchzählst. Danach den nächsten.</p>
+        ${locs}
+        <button id="invcancel" class="wide">Abbrechen</button>`;
+    }
+    const loc = this.stock.locations.find((l) => String(l.id) === String(inv.loc));
+    const items = this.invItems();
+    const counted = items.filter((p) => inv.counts[p.id] != null).length;
+    const rows = items
+      .map((p) => {
+        const c = inv.counts[p.id];
+        const pic = this.pics.get(p.id);
+        const img = p.picture && pic && pic.startsWith("blob:")
+          ? `<img src="${pic}" alt="">`
+          : p.picture && (!pic || pic === "loading")
+          ? `<img data-pid="${p.id}" alt="">`
+          : `<span class="emoji small-emoji">${p.emoji || "🛒"}</span>`;
+        return `<div class="invrow ${c != null ? "done" : ""}">
+          <div class="ipic">${img}</div>
+          <div class="iname">${esc(short(p.name))}<div class="hint">bisher ${num(p.amount)}${p.extra ? " · dazu" : ""}</div></div>
+          <div class="icount">
+            <button data-invminus="${p.id}">−</button>
+            <input data-invval="${p.id}" type="number" inputmode="decimal" min="0" step="1" value="${c != null ? c : ""}" placeholder="${num(p.amount)}">
+            <button data-invplus="${p.id}">+</button>
+            ${c == null ? `<button class="ok-btn" data-invok="${p.id}" title="Menge stimmt">✓</button>` : `<button class="ok-btn undo" data-invundo="${p.id}" title="Zurücksetzen">↺</button>`}
+          </div>
+        </div>`;
+      })
+      .join("");
+    const prodOpts = inv.products
+      ? inv.products.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("")
+      : "";
+    return `<h2>📋 Inventur: ${esc(loc ? loc.name : "")}</h2>
+      <p class="hint">${counted} von ${items.length} gezählt. ✓ = Menge stimmt. Was in einem anderen Lagerort auch liegt, hier mitzählen.</p>
+      <div class="actions">
+        <button data-scan="count">📷 Scannen</button>
+        <label class="btn">🧊 Regal-Foto<input id="invphoto" type="file" accept="image/*" capture="environment" hidden></label>
+        <button id="invaddbtn">➕ Produkt</button>
+      </div>
+      ${inv.products ? `<div class="manual"><select id="invpick"><option value="">– Produkt wählen –</option>${prodOpts}</select><button id="invpickok">Dazu</button></div>` : ""}
+      ${inv.busy ? `<div class="center"><div class="spinner"></div><p class="hint">${esc(inv.busy)}</p></div>` : ""}
+      ${inv.notes.length ? `<p class="hint">Auf dem Foto, aber nicht zugeordnet: ${inv.notes.map(esc).join(", ")} – bitte scannen oder über „➕ Produkt“ zählen.</p>` : ""}
+      ${rows || `<p class="hint center">Laut Vorrat liegt hier nichts. Scanne, was du findest.</p>`}
+      <div class="actions sticky">
+        <button id="invback">Zurück</button>
+        <button id="invfinish" class="primary">Lagerort fertig</button>
+      </div>
+      ${inv.confirm ? this.invConfirmHtml(items) : ""}`;
+  }
+
+  invConfirmHtml(items) {
+    const open = items.filter((p) => this.inv.counts[p.id] == null);
+    return `<div class="sheet-bg" id="invconfirmbg"><div class="sheet" role="dialog">
+      <h2>${open.length} nicht gezählt</h2>
+      <p>${open.map((p) => esc(short(p.name))).join(", ")}</p>
+      <p class="hint">Sind die weg? Dann werden sie auf 0 gesetzt. Sonst bleibt ihre Menge, wie sie ist.</p>
+      <div class="acts">
+        <button data-invbook="zero" class="primary">Ja, auf 0 setzen</button>
+        <button data-invbook="keep">Nein, so lassen</button>
+        <button id="invconfirmback">Weiter zählen</button>
+      </div>
+    </div></div>`;
+  }
+
+  async invFinish(zeroOpen) {
+    const inv = this.inv;
+    const items = this.invItems();
+    const counts = Object.entries(inv.counts).map(([id, amount]) => ({ product_id: Number(id), amount }));
+    const zero = zeroOpen ? items.filter((p) => inv.counts[p.id] == null).map((p) => p.id) : [];
+    inv.confirm = false;
+    if (!counts.length && !zero.length) {
+      this.toast("Nichts gezählt");
+      return;
+    }
+    inv.busy = "Wird übernommen …";
+    this.render();
+    try {
+      inv.result = await this.api("/inventory", { json: { location_id: inv.loc, counts, zero } });
+      inv.done = [...(inv.done || []), Number(inv.loc)];
+      await this.loadStock();
+    } catch (e) {
+      this.toast(`⚠️ ${e.message}`);
+    } finally {
+      inv.busy = "";
+      this.render();
+    }
+  }
+
+  async invPhoto(ev) {
+    const file = ev.target.files && ev.target.files[0];
+    ev.target.value = "";
+    if (!file || !this.inv) return;
+    const inv = this.inv;
+    inv.busy = "Foto wird ausgewertet …";
+    this.render();
+    try {
+      const form = new FormData();
+      form.append("image", await shrink(file), "regal.jpg");
+      form.append("mode", "shelf");
+      const r = await this.api("/receipt", { method: "POST", body: form });
+      let n = 0;
+      for (const it of r.items || []) {
+        const amount = Math.max(0, Math.round(Number(it.amount) || 0));
+        if (it.product_id && amount) {
+          this.invAddProduct(Number(it.product_id), it.product_name, it.in_stock, amount);
+          n += 1;
+        } else if (!it.product_id && it.name) {
+          inv.notes.push(it.name);
+        }
+      }
+      this.api(`/receipt/${r.receipt_id}/discard`, { method: "POST" }).catch(() => {});
+      this.toast(`🧊 ${n} Produkte vom Foto gezählt`);
+    } catch (e) {
+      this.toast(`⚠️ ${e.message}`);
+    } finally {
+      inv.busy = "";
+      this.render();
+    }
+  }
+
+  bindInv() {
+    const root = this.shadowRoot;
+    root.querySelector("#invstart")?.addEventListener("click", () => this.startInventory());
+    const inv = this.inv;
+    if (!inv) return;
+    root.querySelector("#invcancel")?.addEventListener("click", () => {
+      this.inv = null;
+      this.render();
+    });
+    root.querySelectorAll("[data-invloc]").forEach((b) =>
+      b.addEventListener("click", () => {
+        inv.loc = Number(b.dataset.invloc);
+        inv.counts = {};
+        inv.extra = {};
+        inv.notes = [];
+        this.render();
+      })
+    );
+    root.querySelector("#invback")?.addEventListener("click", () => {
+      if (Object.keys(inv.counts).length && !confirm("Gezähltes verwerfen?")) return;
+      inv.loc = null;
+      this.render();
+    });
+    const item = (id) => this.invItems().find((p) => p.id === Number(id));
+    root.querySelectorAll("[data-invplus]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const id = Number(b.dataset.invplus);
+        const c = inv.counts[id];
+        this.invSet(id, c == null ? item(id)?.amount + 1 || 1 : c + 1);
+        this.render();
+      })
+    );
+    root.querySelectorAll("[data-invminus]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const id = Number(b.dataset.invminus);
+        const c = inv.counts[id];
+        this.invSet(id, (c == null ? item(id)?.amount || 0 : c) - 1);
+        this.render();
+      })
+    );
+    root.querySelectorAll("[data-invok]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const id = Number(b.dataset.invok);
+        this.invSet(id, item(id)?.amount || 0);
+        this.render();
+      })
+    );
+    root.querySelectorAll("[data-invundo]").forEach((b) =>
+      b.addEventListener("click", () => {
+        delete inv.counts[Number(b.dataset.invundo)];
+        this.render();
+      })
+    );
+    root.querySelectorAll("[data-invval]").forEach((el) =>
+      el.addEventListener("change", () => {
+        const id = Number(el.dataset.invval);
+        if (el.value === "") delete inv.counts[id];
+        else this.invSet(id, el.value.replace(",", "."));
+        this.render();
+      })
+    );
+    root.querySelector("#invphoto")?.addEventListener("change", (e) => this.invPhoto(e));
+    root.querySelector("#invaddbtn")?.addEventListener("click", async () => {
+      try {
+        inv.products = await this.api("/products");
+      } catch (e) {
+        inv.products = [];
+      }
+      this.render();
+    });
+    root.querySelector("#invpickok")?.addEventListener("click", () => {
+      const sel = root.querySelector("#invpick");
+      const id = Number(sel?.value);
+      if (!id) return this.toast("Bitte ein Produkt wählen");
+      const p = inv.products.find((x) => x.id === id);
+      const known = (this.stock?.products || []).find((x) => x.id === id);
+      this.invAddProduct(id, p?.name, known ? known.amount : 0, 1);
+      inv.products = null;
+      this.render();
+    });
+    root.querySelector("#invfinish")?.addEventListener("click", () => {
+      const open = this.invItems().filter((p) => inv.counts[p.id] == null);
+      if (open.length) {
+        inv.confirm = true;
+        this.render();
+      } else this.invFinish(false);
+    });
+    root.querySelectorAll("[data-invbook]").forEach((b) =>
+      b.addEventListener("click", () => this.invFinish(b.dataset.invbook === "zero"))
+    );
+    root.querySelector("#invconfirmback")?.addEventListener("click", () => {
+      inv.confirm = false;
+      this.render();
+    });
+    root.querySelector("#invnext")?.addEventListener("click", () => {
+      inv.result = null;
+      inv.loc = null;
+      this.render();
+    });
+    root.querySelector("#invend")?.addEventListener("click", () => {
+      this.inv = null;
+      this.render();
+    });
+    this.loadPictures();
+  }
+
   // ---- phone scanner ------------------------------------------------------
   // Native scanner of the HA companion app (external bus) if available,
   // otherwise the browser camera with BarcodeDetector, always manual entry.
@@ -666,12 +953,21 @@ class PicnicGrocyReceipt extends HTMLElement {
 
   closeScanner() {
     this.stopCamera();
+    const counting = this.scanner?.mode === "count";
     this.scanner = null;
-    this.loadStock();
+    if (!counting) this.loadStock();
     this.render();
   }
 
+  scanCounted(res) {
+    // Inventory scan: count the product in the open location.
+    if (!this.inv) return `⚠️ ${res.text}: keine Inventur offen`;
+    const n = this.invAddProduct(Number(res.product_id), res.name, res.amount, 1);
+    return `✅ ${res.name}: gezählt ${num(n)}`;
+  }
+
   scanTitle() {
+    if (this.scanner.mode === "count") return "Inventur scannen";
     return this.scanner.mode === "add" ? "Eingekauft scannen" : "Verbraucht scannen";
   }
 
@@ -683,7 +979,7 @@ class PicnicGrocyReceipt extends HTMLElement {
         type: "bar_code/scan",
         payload: {
           title: this.scanTitle(),
-          description: this.scanner.mode === "add" ? "Jede Packung wird +1 gebucht." : "Jede Packung wird −1 gebucht.",
+          description: this.scanner.mode === "count" ? "Jede Packung zählt 1." : this.scanner.mode === "add" ? "Jede Packung wird +1 gebucht." : "Jede Packung wird −1 gebucht.",
           alternative_option_label: "Fertig",
         },
       });
@@ -797,9 +1093,10 @@ class PicnicGrocyReceipt extends HTMLElement {
         sc.unknown = res;
         if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
       } else {
-        sc.log.unshift(`✅ ${res.text}`);
+        const text = res.status === "found" ? this.scanCounted(res) : `✅ ${res.text}`;
+        sc.log.unshift(text);
         if (navigator.vibrate) navigator.vibrate(60);
-        this.notifyNative(res.text);
+        this.notifyNative(text.replace(/^✅ /, ""));
       }
     } catch (e) {
       sc.log.unshift(`⚠️ ${code}: ${e.message}`);
@@ -820,7 +1117,7 @@ class PicnicGrocyReceipt extends HTMLElement {
       const res = await this.api("/scan/assign", {
         json: { barcode: u.barcode, mode: sc.mode, product_id: productId || null, name: name || null },
       });
-      sc.log.unshift(`✅ ${res.text}`);
+      sc.log.unshift(res.status === "found" ? this.scanCounted(res) : `✅ ${res.text}`);
       sc.unknown = null;
     } catch (e) {
       this.toast(`⚠️ ${e.message}`);
@@ -874,7 +1171,7 @@ class PicnicGrocyReceipt extends HTMLElement {
     }
     return `<div class="sheet-bg" id="scanbg"><div class="sheet" role="dialog">
       <h2>📷 ${esc(this.scanTitle())}</h2>
-      <div class="modes">${modeBtn("consume", "➖ Verbraucht")}${modeBtn("add", "➕ Eingekauft")}</div>
+      ${sc.mode === "count" ? "" : `<div class="modes">${modeBtn("consume", "➖ Verbraucht")}${modeBtn("add", "➕ Eingekauft")}</div>`}
       ${body}
       ${sc.busy ? `<div class="spinner"></div>` : ""}
       <ul class="scanlog">${sc.log.slice(0, 8).map((l) => `<li>${esc(l)}</li>`).join("")}</ul>
@@ -924,7 +1221,7 @@ class PicnicGrocyReceipt extends HTMLElement {
 
   render() {
     if (!this._hass) return;
-    const body = this.tab === "pantry" ? this.pantryHtml() : this.tab === "cook" ? this.cookHtml() : this.captureHtml();
+    const body = this.tab === "pantry" ? (this.inv ? this.invHtml() : this.pantryHtml()) : this.tab === "cook" ? this.cookHtml() : this.captureHtml();
     const tabBtn = (id, label) => `<button class="tab ${this.tab === id ? "on" : ""}" data-tab="${id}">${label}</button>`;
     this.shadowRoot.innerHTML = `
       <style>
@@ -965,6 +1262,19 @@ class PicnicGrocyReceipt extends HTMLElement {
         .red { color: var(--error-color, #d32f2f); font-weight:600; } .orange { color: #ef6c00; font-weight:600; }
         .chips { display:flex; gap:8px; overflow-x:auto; padding:10px 0 4px; }
         .chip { flex:0 0 auto; padding:7px 14px; border-radius:18px; font-size:14px; }
+        .chip.inv { margin-left:auto; border-style:dashed; }
+        .invrow { display:flex; align-items:center; gap:10px; background: var(--card-background-color); border-radius:12px;
+          padding:8px; margin:8px 0; box-shadow: var(--ha-card-box-shadow, 0 1px 3px rgba(0,0,0,.2)); }
+        .invrow.done { outline:2px solid #43a047; }
+        .ipic { flex:0 0 48px; height:48px; display:flex; align-items:center; justify-content:center; }
+        .ipic img { max-width:48px; max-height:48px; object-fit:contain; border-radius:6px; }
+        .small-emoji { font-size:30px; }
+        .iname { flex:1; font-size:15px; min-width:0; }
+        .icount { display:flex; align-items:center; gap:4px; flex:0 0 auto; }
+        .icount button { flex:0 0 40px; padding:8px 0; font-size:20px; }
+        .icount input { width:58px; margin:0; text-align:center; padding:8px 4px; }
+        .icount .ok-btn { color:#43a047; font-weight:700; } .icount .undo { color: var(--secondary-text-color); }
+        .invlist { text-align:left; max-width:420px; margin:8px auto; }
         .chip.on { background: var(--primary-color); color: var(--text-primary-color, #fff); border-color: transparent; }
         .grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap:10px; }
         .tile { display:flex; flex-direction:column; align-items:stretch; padding:8px; border-radius:14px; text-align:left;
@@ -1005,7 +1315,7 @@ class PicnicGrocyReceipt extends HTMLElement {
       ${this.embedded ? "" : '<div class="toolbar"><ha-menu-button></ha-menu-button><span>Speisekammer</span></div>'}
       <div class="tabs">${tabBtn("pantry", "🧺 Vorrat")}${tabBtn("cook", "🍳 Kochen")}${tabBtn("capture", "📷 Erfassen")}</div>
       <div class="content">${body}</div>
-      ${this.tab === "pantry" ? this.detailHtml() : ""}
+      ${this.tab === "pantry" && !this.inv ? this.detailHtml() : ""}
       ${this.scanner ? this.scanHtml() : ""}
       ${this.toastText ? `<div class="toast">${esc(this.toastText)}</div>` : ""}`;
     this.bind();
@@ -1048,6 +1358,7 @@ class PicnicGrocyReceipt extends HTMLElement {
     root.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", () => this.productAction(b.dataset.act)));
     root.querySelectorAll("[data-scan]").forEach((b) => b.addEventListener("click", () => this.openScanner(b.dataset.scan)));
     this.bindScanner();
+    this.bindInv();
     root.querySelector("#pmove")?.addEventListener("change", (e) => this.productAction("move", Number(e.target.value)));
     root.querySelector("#ppic")?.addEventListener("change", (e) => this.productPhoto(e));
     // cook

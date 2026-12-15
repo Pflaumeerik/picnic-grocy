@@ -21,7 +21,7 @@ _LOGGER = logging.getLogger(__name__)
 
 PANEL_URL = "kassenbon"
 STATIC_URL = f"/{DOMAIN}_static"
-MODULE_URL = f"{STATIC_URL}/receipt-panel.js?v=0.13.1"
+MODULE_URL = f"{STATIC_URL}/receipt-panel.js?v=0.16.0"
 PANEL_ELEMENT = "picnic-grocy-receipt"
 _VIEWS = f"{DOMAIN}_views_registered"
 _PANEL = f"{DOMAIN}_panel_registered"
@@ -234,7 +234,7 @@ class ScanView(HomeAssistantView):
             body = await request.json()
         except ValueError:
             body = {}
-        mode = "add" if body.get("mode") == "add" else "consume"
+        mode = body.get("mode") if body.get("mode") in ("add", "count") else "consume"
         barcode = str(body.get("barcode") or "")
         try:
             if action == "lookup":
@@ -249,6 +249,31 @@ class ScanView(HomeAssistantView):
         except HomeAssistantError as err:
             return _error(err)
         return self.json_message("Unknown action", HTTPStatus.NOT_FOUND)
+
+
+class InventoryView(HomeAssistantView):
+    """Full inventory of one location: set the counted amounts."""
+
+    url = f"/api/{DOMAIN}/inventory"
+    name = f"api:{DOMAIN}:inventory"
+
+    async def post(self, request: web.Request) -> web.Response:
+        pantry = _coord(request.app["hass"]).pantry
+        try:
+            body = await request.json()
+        except ValueError:
+            body = {}
+        try:
+            loc = body.get("location_id")
+            return self.json(
+                await pantry.async_inventory(
+                    int(loc) if loc not in (None, "", "all") else None,
+                    body.get("counts") or [],
+                    body.get("zero") or [],
+                )
+            )
+        except (HomeAssistantError, ValueError) as err:
+            return _error(err)
 
 
 async def async_register(hass: HomeAssistant, sidebar: bool = True) -> None:
@@ -266,6 +291,7 @@ async def async_register(hass: HomeAssistant, sidebar: bool = True) -> None:
         hass.http.register_view(PictureView())
         hass.http.register_view(RecipeView())
         hass.http.register_view(ScanView())
+        hass.http.register_view(InventoryView())
         await hass.http.async_register_static_paths(
             [StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "frontend"), False)]
         )
