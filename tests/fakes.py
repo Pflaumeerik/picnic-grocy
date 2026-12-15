@@ -73,6 +73,7 @@ class FakeGrocy:
         self.updated_entries: dict[int, dict[str, Any]] = {}
         self.inventoried: dict[int, dict[str, Any]] = {}
         self.consumed: list[tuple[int, float, bool]] = []
+        self.consumed_at: list[tuple[int, float, Any, str]] = []
         self.opened: list[int] = []
         self.pictures: dict[str, bytes] = {}
 
@@ -91,8 +92,10 @@ class FakeGrocy:
     async def products(self):
         return list(self.prods.values())
 
-    async def consume(self, product_id, amount, spoiled=False):
+    async def consume(self, product_id, amount, spoiled=False, location_id=None,
+                      transaction_type="consume"):
         self.consumed.append((product_id, amount, spoiled))
+        self.consumed_at.append((product_id, amount, location_id, transaction_type))
 
     async def open_product(self, product_id, amount=1):
         self.opened.append(product_id)
@@ -136,6 +139,14 @@ class FakeGrocy:
         for pid, fields in self.stock:
             totals[pid] = totals.get(pid, 0) + float(fields.get("amount", 0))
         return [{"product_id": pid, "amount": amt} for pid, amt in totals.items()]
+
+    async def stock_all(self):
+        return [
+            {"product_id": pid, "amount": fields.get("amount", 0),
+             "location_id": fields.get("location_id"),
+             "best_before_date": fields.get("best_before_date")}
+            for pid, fields in self.stock
+        ]
 
     async def product_by_barcode(self, barcode):
         pid = self.barcodes.get(barcode)

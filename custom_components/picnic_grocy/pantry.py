@@ -77,12 +77,45 @@ class PantryManager:
 
     # --- view ----------------------------------------------------------------
 
+    async def _by_location(
+        self, products: dict[int, dict[str, Any]] | None = None
+    ) -> dict[tuple[int, int], dict[str, Any]]:
+        """{(product id, location id): {amount, opened, best_before}} from the stock entries."""
+        if products is None:
+            products = {int(p["id"]): p for p in await self.grocy.products()}
+        result: dict[tuple[int, int], dict[str, Any]] = {}
+        try:
+            entries = await self.grocy.stock_all()
+        except GrocyError as err:
+            # Older Grocy without /objects/stock: one place per product (its default location).
+            _LOGGER.debug("No stock entries (%s), using the stock overview", err)
+            entries = [
+                {"product_id": r["product_id"], "amount": r.get("amount"),
+                 "open": "1" if float(r.get("amount_opened") or 0) else "0",
+                 "best_before_date": r.get("best_before_date")}
+                for r in await self.grocy.stock_overview()
+            ]
+        for e in entries:
+            amount = float(e.get("amount") or 0)
+            if amount <= 0:
+                continue
+            pid = int(e["product_id"])
+            loc = int(e.get("location_id") or (products.get(pid) or {}).get("location_id") or 0)
+            slot = result.setdefault((pid, loc), {"amount": 0.0, "opened": 0.0, "best_before": None})
+            slot["amount"] += amount
+            if str(e.get("open") or "0") in ("1", "True", "true"):
+                slot["opened"] += amount
+            bbd = str(e.get("best_before_date") or "")[:10] or None
+            if bbd and (slot["best_before"] is None or bbd < slot["best_before"]):
+                slot["best_before"] = bbd
+        return result
+
     async def async_stock(self) -> dict[str, Any]:
         try:
-            stock = await self.grocy.stock_overview()
             products = {int(p["id"]): p for p in await self.grocy.products()}
             locations = await self.grocy.locations()
             barcodes = await self.grocy.product_barcodes()
+            places = await self._by_location(products)
         except GrocyError as err:
             raise HomeAssistantError(f"Grocy: {err}") from err
         picnic = {
@@ -90,15 +123,14 @@ class PantryManager:
             for b in barcodes
             if str(b.get("barcode") or "").startswith(BARCODE_PREFIX)
         }
+        totals: dict[int, float] = {}
+        for (pid, _loc), slot in places.items():
+            totals[pid] = totals.get(pid, 0.0) + slot["amount"]
         today = date.today()
         items = []
-        for row in stock:
-            amount = float(row.get("amount") or 0)
-            if amount <= 0:
-                continue
-            pid = int(row["product_id"])
-            product = products.get(pid) or row.get("product") or {}
-            bbd = str(row.get("best_before_date") or "")[:10] or None
+        for (pid, loc), slot in places.items():
+            product = products.get(pid) or {}
+            bbd = slot["best_before"]
             days = None
             if bbd and bbd < "2999":
                 try:
@@ -110,11 +142,12 @@ class PantryManager:
                 {
                     "id": pid,
                     "name": name,
-                    "amount": amount,
-                    "opened": float(row.get("amount_opened") or 0),
+                    "amount": slot["amount"],
+                    "total": totals[pid],
+                    "opened": slot["opened"],
                     "best_before": bbd if days is not None else None,
                     "days_left": days,
-                    "location_id": int(product.get("location_id") or 0),
+                    "location_id": loc,
                     "picture": bool(product.get("picture_file_name")),
                     "picnic_id": picnic.get(pid),
                     "emoji": emoji_for(name),
@@ -130,26 +163,29 @@ class PantryManager:
 
     # --- actions ---------------------------------------------------------------
 
-    async def async_action(self, product_id: int, action: str, value: Any = None) -> dict[str, Any]:
+    async def async_action(
+        self, product_id: int, action: str, value: Any = None, location_id: int | None = None
+    ) -> dict[str, Any]:
+        """location_id: the location the tile stands in (consume/spoil/add happen there)."""
         grocy = self.grocy
         try:
             if action == "consume":
-                await grocy.consume(product_id, 1)
+                await grocy.consume(product_id, 1, location_id=location_id)
             elif action == "spoil":
-                await grocy.consume(product_id, 1, spoiled=True)
+                await grocy.consume(product_id, 1, spoiled=True, location_id=location_id)
             elif action == "add":
                 product = await self._product(product_id)
                 days = product.get("default_best_before_days")
-                await grocy.add_stock(
-                    product_id,
-                    {
-                        "amount": 1,
-                        "transaction_type": "purchase",
-                        "best_before_date": best_before(
-                            int(days) if days not in (None, "") else 0, date.today()
-                        ),
-                    },
-                )
+                fields: dict[str, Any] = {
+                    "amount": 1,
+                    "transaction_type": "purchase",
+                    "best_before_date": best_before(
+                        int(days) if days not in (None, "") else 0, date.today()
+                    ),
+                }
+                if location_id:
+                    fields["location_id"] = location_id
+                await grocy.add_stock(product_id, fields)
             elif action == "open":
                 await grocy.open_product(product_id, 1)
             elif action == "move":
@@ -233,19 +269,20 @@ class PantryManager:
     async def async_inventory(
         self, location_id: int | None, counts: list[dict[str, Any]], zero: list[int] | None = None
     ) -> dict[str, Any]:
-        """Full inventory of one location: set every counted product to its counted amount.
+        """Full inventory of one location: what lies there afterwards is what was counted.
 
         counts: [{"product_id": 3, "amount": 2}, ...]; zero: products that were expected
-        at the location but not found (set to 0). Unchanged amounts are skipped.
+        at the location but not found (set to 0 there). Only the stock at this location
+        changes – the same product elsewhere stays as it is. Unchanged amounts are skipped.
         """
         try:
-            stock = {
-                int(r["product_id"]): float(r.get("amount") or 0)
-                for r in await self.grocy.stock_overview()
-            }
             products = {int(p["id"]): p for p in await self.grocy.products()}
+            places = await self._by_location(products)
         except GrocyError as err:
             raise HomeAssistantError(f"Grocy: {err}") from err
+        totals: dict[int, float] = {}
+        for (pid, _loc), slot in places.items():
+            totals[pid] = totals.get(pid, 0.0) + slot["amount"]
         wanted: dict[int, float] = {}
         for row in counts or []:
             try:
@@ -258,6 +295,7 @@ class PantryManager:
                 wanted.setdefault(int(pid), 0.0)
             except (TypeError, ValueError):
                 continue
+        loc = int(location_id) if location_id else None
         today = date.today()
         changed, same, failed = [], 0, []
         for pid, amount in wanted.items():
@@ -265,19 +303,30 @@ class PantryManager:
             if product is None:
                 failed.append({"name": f"Produkt {pid}", "message": "gibt es nicht mehr"})
                 continue
-            before = stock.get(pid, 0.0)
-            if abs(before - amount) < 0.001:
+            total = totals.get(pid, 0.0)
+            before = places.get((pid, loc), {}).get("amount", 0.0) if loc else total
+            diff = amount - before
+            if abs(diff) < 0.001:
                 same += 1
                 continue
-            days = product.get("default_best_before_days")
-            fields: dict[str, Any] = {
-                "new_amount": amount,
-                "best_before_date": best_before(int(days) if days not in (None, "") else 0, today),
-            }
-            if location_id:
-                fields["location_id"] = int(location_id)
             try:
-                await self.grocy.inventory(pid, fields)
+                if diff > 0:
+                    days = product.get("default_best_before_days")
+                    fields: dict[str, Any] = {
+                        "new_amount": total + diff,
+                        "best_before_date": best_before(
+                            int(days) if days not in (None, "") else 0, today
+                        ),
+                    }
+                    if loc:
+                        fields["location_id"] = loc
+                    await self.grocy.inventory(pid, fields)
+                elif loc:
+                    await self.grocy.consume(
+                        pid, -diff, location_id=loc, transaction_type="inventory-correction"
+                    )
+                else:
+                    await self.grocy.inventory(pid, {"new_amount": amount})
                 changed.append({"name": product.get("name"), "before": before, "after": amount})
             except GrocyError as err:
                 failed.append({"name": product.get("name"), "message": str(err)})

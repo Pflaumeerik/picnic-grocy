@@ -139,7 +139,10 @@ class PicnicGrocyReceipt extends HTMLElement {
     } catch (e) {
       this.stock = { error: e.message, products: [], locations: [] };
     }
-    if (this.detail) this.detail = this.stock.products.find((p) => p.id === this.detail.id) || null;
+    if (this.detail) {
+      const d = this.detail;
+      this.detail = this.stock.products.find((p) => p.id === d.id && p.location_id === d.location_id) || null;
+    }
     this.render();
   }
 
@@ -157,7 +160,7 @@ class PicnicGrocyReceipt extends HTMLElement {
       : p.picture && (!pic || pic === "loading")
       ? `<img data-pid="${p.id}" alt="">`
       : `<span class="emoji">${p.emoji}</span>`;
-    return `<button class="tile" data-id="${p.id}">
+    return `<button class="tile" data-id="${p.id}" data-l="${p.location_id}">
       <div class="pic">${img}</div>
       <div class="tname">${esc(short(p.name))}</div>
       <div class="tmeta"><b>${num(p.amount)}×</b>${p.opened ? " · offen" : ""}
@@ -213,7 +216,7 @@ class PicnicGrocyReceipt extends HTMLElement {
     return `<div class="sheet-bg" id="sheetbg"><div class="sheet" role="dialog">
       <div class="dpic">${img}</div>
       <h2>${esc(p.name)}</h2>
-      <p>${num(p.amount)} Stück${p.opened ? ` (${num(p.opened)} offen)` : ""}
+      <p>${num(p.amount)} Stück${p.opened ? ` (${num(p.opened)} offen)` : ""}${p.total && p.total !== p.amount ? ` · insgesamt ${num(p.total)}` : ""}
         ${p.days_left != null ? ` · <span class="${bbdClass(p)}">${esc(bbdText(p))}</span>` : " · läuft nicht ab"}</p>
       <div class="acts">
         <button data-act="consume">➖ 1 verbraucht</button>
@@ -231,7 +234,7 @@ class PicnicGrocyReceipt extends HTMLElement {
     const p = this.detail;
     if (!p) return;
     try {
-      await this.api(`/product/${p.id}/${act}`, { json: { value } });
+      await this.api(`/product/${p.id}/${act}`, { json: { value, location_id: p.location_id } });
       const msg = {
         consume: "1 × verbraucht",
         spoil: "Als weggeworfen gebucht",
@@ -674,13 +677,16 @@ class PicnicGrocyReceipt extends HTMLElement {
     this.inv.counts[id] = Math.max(0, Math.round(Number(amount) * 10) / 10);
   }
 
-  invAddProduct(id, name, before, add = 1) {
+  invAddProduct(id, name, _before, add = 1) {
+    // Counts are per location: a product that so far only lies elsewhere starts at 0 here.
     const inv = this.inv;
-    const known = (this.stock?.products || []).find((p) => p.id === id);
-    if (!known && !inv.extra[id]) {
-      inv.extra[id] = { id, name: name || `Produkt ${id}`, amount: Number(before) || 0, emoji: "🛒", picture: false, extra: true };
-    } else if (known && String(known.location_id) !== String(inv.loc) && !inv.extra[id]) {
-      inv.extra[id] = { ...known, extra: true };
+    const all = this.stock?.products || [];
+    const here = all.find((p) => p.id === id && String(p.location_id) === String(inv.loc));
+    if (!here && !inv.extra[id]) {
+      const elsewhere = all.find((p) => p.id === id);
+      inv.extra[id] = elsewhere
+        ? { ...elsewhere, amount: 0, location_id: Number(inv.loc), extra: true }
+        : { id, name: name || `Produkt ${id}`, amount: 0, emoji: "🛒", picture: false, extra: true };
     }
     const now = inv.counts[id];
     this.invSet(id, (now == null ? 0 : now) + add);
@@ -728,7 +734,7 @@ class PicnicGrocyReceipt extends HTMLElement {
           : `<span class="emoji small-emoji">${p.emoji || "🛒"}</span>`;
         return `<div class="invrow ${c != null ? "done" : ""}">
           <div class="ipic">${img}</div>
-          <div class="iname">${esc(short(p.name))}<div class="hint">bisher ${num(p.amount)}${p.extra ? " · dazu" : ""}</div></div>
+          <div class="iname">${esc(short(p.name))}<div class="hint">bisher hier ${num(p.amount)}${p.extra ? " · neu hier" : ""}</div></div>
           <div class="icount">
             <button data-invminus="${p.id}">−</button>
             <input data-invval="${p.id}" type="number" inputmode="decimal" min="0" step="1" value="${c != null ? c : ""}" placeholder="${num(p.amount)}">
@@ -742,7 +748,7 @@ class PicnicGrocyReceipt extends HTMLElement {
       ? inv.products.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("")
       : "";
     return `<h2>📋 Inventur: ${esc(loc ? loc.name : "")}</h2>
-      <p class="hint">${counted} von ${items.length} gezählt. ✓ = Menge stimmt. Was in einem anderen Lagerort auch liegt, hier mitzählen.</p>
+      <p class="hint">${counted} von ${items.length} gezählt. ✓ = Menge stimmt. Gezählt wird nur, was hier liegt – andere Lagerorte bleiben, wie sie sind.</p>
       <div class="actions">
         <button data-scan="count">📷 Scannen</button>
         <label class="btn">🧊 Regal-Foto<input id="invphoto" type="file" accept="image/*" capture="environment" hidden></label>
@@ -904,8 +910,7 @@ class PicnicGrocyReceipt extends HTMLElement {
       const id = Number(sel?.value);
       if (!id) return this.toast("Bitte ein Produkt wählen");
       const p = inv.products.find((x) => x.id === id);
-      const known = (this.stock?.products || []).find((x) => x.id === id);
-      this.invAddProduct(id, p?.name, known ? known.amount : 0, 1);
+      this.invAddProduct(id, p?.name, 0, 1);
       inv.products = null;
       this.render();
     });
@@ -1394,7 +1399,9 @@ class PicnicGrocyReceipt extends HTMLElement {
   bindTiles() {
     this.shadowRoot.querySelectorAll(".tile").forEach((t) =>
       t.addEventListener("click", () => {
-        this.detail = this.stock.products.find((p) => p.id === Number(t.dataset.id)) || null;
+        this.detail = this.stock.products.find(
+          (p) => p.id === Number(t.dataset.id) && String(p.location_id) === t.dataset.l
+        ) || null;
         this.render();
       })
     );

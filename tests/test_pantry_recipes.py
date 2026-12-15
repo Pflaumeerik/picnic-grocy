@@ -195,20 +195,38 @@ async def test_inventory_count_scan_and_book(hass: HomeAssistant) -> None:
     pantry = entry.runtime_data.pantry
     grocy.prods[2] = {"id": 2, "name": "Weidemilch", "default_best_before_days": 7, "location_id": 2}
     grocy.prods[3] = {"id": 3, "name": "Butter", "default_best_before_days": 30, "location_id": 2}
+    grocy.prods[4] = {"id": 4, "name": "Bier", "default_best_before_days": 180, "location_id": 2}
     grocy.barcodes["4000000000001"] = 2
     grocy.stock.append((2, {"amount": 2}))
     grocy.stock.append((3, {"amount": 1}))
-    grocy.stock.append((1, {"amount": 4}))
+    grocy.stock.append((1, {"amount": 4, "location_id": 3}))
+    grocy.stock.append((4, {"amount": 1, "location_id": 2}))  # one beer in the kitchen
+    grocy.stock.append((4, {"amount": 2, "location_id": 3}))  # two in the cellar
+
+    # the pantry lists a product once per location
+    view = await pantry.async_stock()
+    beers = sorted((p["location_id"], p["amount"], p["total"]) for p in view["products"] if p["id"] == 4)
+    assert beers == [(2, 1.0, 3.0), (3, 2.0, 3.0)]
 
     # counting only identifies the product, nothing is booked
     found = await pantry.async_scan("4000000000001", "count")
-    assert found["status"] == "found" and found["product_id"] == 2 and found["amount"] == 2
-    assert grocy.consumed == [] and len(grocy.stock) == 3
+    assert found["status"] == "found" and found["product_id"] == 2
+    assert grocy.consumed == []
 
+    # cellar (3): 3 beers counted (+1 there), spaghetti unchanged
     result = await pantry.async_inventory(
-        2, [{"product_id": 2, "amount": 3}, {"product_id": 1, "amount": 4}], zero=[3]
+        3, [{"product_id": 4, "amount": 3}, {"product_id": 1, "amount": 4}]
     )
-    assert grocy.inventoried[2]["new_amount"] == 3 and grocy.inventoried[2]["location_id"] == 2
-    assert grocy.inventoried[3]["new_amount"] == 0
-    assert 1 not in grocy.inventoried  # unchanged amount is skipped
-    assert result["unchanged"] == 1 and len(result["changed"]) == 2 and not result["failed"]
+    assert grocy.inventoried[4]["new_amount"] == 4 and grocy.inventoried[4]["location_id"] == 3
+    assert 1 not in grocy.inventoried and result["unchanged"] == 1
+
+    # kitchen (2): milk 3 (+1), butter gone, beer gone – only from the kitchen
+    result = await pantry.async_inventory(2, [{"product_id": 2, "amount": 3}], zero=[3, 4])
+    assert grocy.inventoried[2]["new_amount"] == 3
+    assert (3, 1.0, 2, "inventory-correction") in grocy.consumed_at
+    assert (4, 1.0, 2, "inventory-correction") in grocy.consumed_at
+    assert len(result["changed"]) == 3 and not result["failed"]
+
+    # tile actions happen at the tile's location
+    await pantry.async_action(4, "consume", location_id=3)
+    assert grocy.consumed_at[-1][:3] == (4, 1, 3)

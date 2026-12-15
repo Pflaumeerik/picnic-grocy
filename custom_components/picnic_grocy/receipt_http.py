@@ -21,7 +21,7 @@ _LOGGER = logging.getLogger(__name__)
 
 PANEL_URL = "kassenbon"
 STATIC_URL = f"/{DOMAIN}_static"
-MODULE_URL = f"{STATIC_URL}/receipt-panel.js?v=0.16.0"
+MODULE_URL = f"{STATIC_URL}/receipt-panel.js?v=0.16.1"
 PANEL_ELEMENT = "picnic-grocy-receipt"
 _VIEWS = f"{DOMAIN}_views_registered"
 _PANEL = f"{DOMAIN}_panel_registered"
@@ -145,7 +145,10 @@ class ProductActionView(HomeAssistantView):
             body: dict[str, Any] = {}
             if request.can_read_body:
                 body = await request.json()
-            return self.json(await pantry.async_action(pid, action, body.get("value")))
+            loc = body.get("location_id")
+            return self.json(
+                await pantry.async_action(pid, action, body.get("value"), int(loc) if loc else None)
+            )
         except (HomeAssistantError, ValueError) as err:
             return _error(err)
 

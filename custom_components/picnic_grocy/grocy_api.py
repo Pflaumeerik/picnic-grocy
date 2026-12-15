@@ -93,6 +93,10 @@ class GrocyClient:
         """Products currently in stock with their amount."""
         return await self._request("GET", "/stock") or []
 
+    async def stock_all(self) -> list[dict[str, Any]]:
+        """All stock entries (batches) with their location, amount and best-before date."""
+        return await self._request("GET", "/objects/stock") or []
+
     async def product_by_barcode(self, barcode: str) -> dict[str, Any] | None:
         """Product details for a barcode, or None if unknown."""
         data = await self._request(
@@ -126,12 +130,20 @@ class GrocyClient:
         """Stock journal (consume, purchase, …), oldest first."""
         return await self._request("GET", "/objects/stock_log") or []
 
-    async def consume(self, product_id: int, amount: float, spoiled: bool = False) -> None:
-        await self._request(
-            "POST",
-            f"/stock/products/{product_id}/consume",
-            {"amount": amount, "spoiled": spoiled, "transaction_type": "consume"},
-        )
+    async def consume(
+        self,
+        product_id: int,
+        amount: float,
+        spoiled: bool = False,
+        location_id: int | None = None,
+        transaction_type: str = "consume",
+    ) -> None:
+        fields: dict[str, Any] = {
+            "amount": amount, "spoiled": spoiled, "transaction_type": transaction_type,
+        }
+        if location_id:
+            fields["location_id"] = location_id
+        await self._request("POST", f"/stock/products/{product_id}/consume", fields)
 
     async def open_product(self, product_id: int, amount: float = 1) -> None:
         await self._request("POST", f"/stock/products/{product_id}/open", {"amount": amount})
