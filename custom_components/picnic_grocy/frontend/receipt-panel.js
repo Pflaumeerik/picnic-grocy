@@ -85,6 +85,14 @@ class PicnicGrocyReceipt extends HTMLElement {
       this.render();
       this.openTab(this.tab);
     }
+    const ent = this.config?.scanner_entity;
+    if (ent && !first) {
+      const st = hass.states[ent]?.state;
+      if (st !== this._scanSwitch) {
+        this._scanSwitch = st;
+        if (this.tab === "capture" && this.state === "start") this.render();
+      }
+    }
     const menu = this.shadowRoot.querySelector("ha-menu-button");
     if (menu) menu.hass = hass;
   }
@@ -588,10 +596,22 @@ class PicnicGrocyReceipt extends HTMLElement {
       <button id="again">Anderes Rezept prüfen</button>`;
   }
 
+  scannerSwitchHtml() {
+    const ent = this.config?.scanner_entity;
+    const st = ent && this._hass?.states[ent];
+    if (!st) return "";
+    const on = st.state === "on";
+    return `<button id="scanswitch" class="scanswitch ${on ? "on" : ""}">
+        <span>${on ? "➕ Mülleimer-Scanner bucht ein" : "➖ Mülleimer-Scanner bucht aus"}</span>
+        <span class="sw"><span></span></span></button>
+      <p class="hint">${on ? "Jeder Scan an der Schublade zählt +1. Schaltet 2 Min. nach dem letzten Scan von selbst zurück." : "Einschalten, um Gekauftes am Scanner einzubuchen."}</p>`;
+  }
+
   captureHtml() {
     const s = this.state;
     if (s === "start") {
       return `<div class="center">
+        ${this.scannerSwitchHtml()}
         <div class="scanbtns">
           <button class="scanbtn" data-scan="consume">📷 ➖ Verbraucht</button>
           <button class="scanbtn add" data-scan="add">📷 ➕ Eingekauft</button>
@@ -1299,6 +1319,11 @@ class PicnicGrocyReceipt extends HTMLElement {
         .fav { display:flex; gap:6px; } .fav .link { text-align:left; } .fav .x { flex:0 0 44px; }
         ul, ol { padding-left:22px; margin:4px 0; } li { margin:3px 0; }
         .check { color: var(--primary-text-color); font-size:15px; } .check input { width:auto; margin-right:6px; }
+        .scanswitch { display:flex; align-items:center; justify-content:space-between; width:100%; margin-bottom:4px; font-size:17px; }
+        .scanswitch.on { background:#ef6c00; color:#fff; border-color:transparent; font-weight:600; }
+        .scanswitch .sw { flex:0 0 44px; height:24px; border-radius:12px; background: var(--divider-color); position:relative; }
+        .scanswitch .sw span { position:absolute; top:3px; left:3px; width:18px; height:18px; border-radius:50%; background:#fff; transition:left .2s; }
+        .scanswitch.on .sw { background: rgba(255,255,255,.45); } .scanswitch.on .sw span { left:23px; }
         .scanbtns { display:flex; gap:8px; margin-bottom:10px; }
         .scanbtn { flex:1; padding:14px 6px; font-size:16px; border:none; border-radius:12px; cursor:pointer;
           background: var(--primary-color); color: var(--text-primary-color, #fff); }
@@ -1384,6 +1409,9 @@ class PicnicGrocyReceipt extends HTMLElement {
     root.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", () => this.favorite(b.dataset.del, true)));
     // capture
     root.querySelectorAll("input.photo").forEach((el) => el.addEventListener("change", (e) => this.onPhoto(e)));
+    root.querySelector("#scanswitch")?.addEventListener("click", () =>
+      this._hass.callService("input_boolean", "toggle", { entity_id: this.config.scanner_entity })
+    );
     root.querySelector("#again")?.addEventListener("click", () => this.reset());
     root.querySelector("#book")?.addEventListener("click", () => this.book());
     root.querySelector("#discard")?.addEventListener("click", () => this.discard());
@@ -1413,7 +1441,8 @@ if (!customElements.get("picnic-grocy-receipt")) {
   customElements.define("picnic-grocy-receipt", PicnicGrocyReceipt);
 }
 
-// The same screen as a dashboard card: type: custom:speisekammer-card (optional tab: vorrat | kochen | erfassen)
+// The same screen as a dashboard card: type: custom:speisekammer-card (optional tab: vorrat | kochen | erfassen,
+// optional scanner_entity: input_boolean that switches a fixed barcode scanner to "add" – shown as a switch under Erfassen)
 class SpeisekammerCard extends PicnicGrocyReceipt {
   constructor() {
     super();
