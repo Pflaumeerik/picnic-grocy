@@ -87,7 +87,7 @@ Voice (sentence triggers in an automation): `picnic_grocy.suggest_recipe` return
 
 ## Full inventory by location (since 0.16.0)
 
-In the pantry tab, **📋 Inventur** goes through one location after the other. Everything Grocy expects there is listed with its old amount: count with − / +, type the amount or tap ✓ when it is right. Scan with the phone (each pack counts 1) or take a shelf photo to count faster; "➕ Produkt" adds something that belongs elsewhere. **Lagerort fertig** sets the counted amounts via Grocy's inventory API; products nobody counted are set to 0 only after confirming.
+In the Erfassen tab, **📋 Inventur je Lagerort** goes through one location after the other. Everything Grocy expects there is listed with its old amount: count with − / +, type the amount or tap ✓ when it is right. Scan with the phone (each pack counts 1) or take a shelf photo to count faster; "➕ Produkt" adds something that belongs elsewhere. **Lagerort fertig** sets the counted amounts via Grocy's inventory API; products nobody counted are set to 0 only after confirming.
 
 ## Options
 
@@ -134,7 +134,7 @@ Lieferungen, die es beim Einrichten schon gab, werden nicht automatisch importie
 
 **Inventur per Foto (ab 0.8.0):** Auf der Seite „Speisekammer“ ein Kühlschrankfach oder Regal fotografieren; die KI zählt die Produkte, ihr prüft, wählt den Lagerort und übernehmt die Anzahl als Bestand.
 
-**Komplette Inventur je Lagerort (ab 0.16.0):** Im Reiter Vorrat auf „📋 Inventur“ tippen, Lagerort wählen und zählen (− / +, Zahl eintippen oder ✓ = stimmt). Handy-Scan zählt jede Packung 1, ein Regal-Foto zählt mehrere auf einmal. „Lagerort fertig“ übernimmt die Mengen; nicht Gezähltes wird nur nach Rückfrage auf 0 gesetzt.
+**Komplette Inventur je Lagerort (ab 0.16.0):** Im Reiter Erfassen auf „📋 Inventur je Lagerort“ tippen, Lagerort wählen und zählen (− / +, Zahl eintippen oder ✓ = stimmt). Handy-Scan zählt jede Packung 1, ein Regal-Foto zählt mehrere auf einmal. „Lagerort fertig“ übernimmt die Mengen; nicht Gezähltes wird nur nach Rückfrage auf 0 gesetzt.
 
 **Vorrat, Kochen, Rezept prüfen (ab 0.9.0):** Die Seite „Speisekammer“ hat drei Reiter: Vorrat mit Bildern (nach Lagerort, bald Ablaufendes zuerst, Suche, Aktionen je Produkt), Kochen (KI-Vorschlag aus dem Vorrat, gemerkte Rezepte, Fehlendes in den Picnic-Warenkorb, „Gekocht“ zum Ausbuchen) und Erfassen (Kassenbon, Regal, Rezept prüfen mit Ersatzvorschlägen). Für den Satelliten gibt es `suggest_recipe`, `recipe_answer` und `recipe_cooked`.
 

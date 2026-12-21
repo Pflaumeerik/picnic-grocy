@@ -190,7 +190,7 @@ class PicnicGrocyReceipt extends HTMLElement {
       .join("");
     return `
       <input id="search" type="search" placeholder="🔍 Suchen, z. B. Quark" value="${esc(this.search)}">
-      <div class="chips">${chips}<button class="chip inv" id="invstart">📋 Inventur</button></div>
+      <div class="chips">${chips}</div>
       <div id="list">${this.listHtml()}</div>`;
   }
 
@@ -617,6 +617,8 @@ class PicnicGrocyReceipt extends HTMLElement {
           <button class="scanbtn add" data-scan="add">📷 ➕ Eingekauft</button>
         </div>
         <p class="hint">Barcodes mit dem Handy scannen – jede Packung wird sofort −1 bzw. +1 gebucht.</p>
+        <button class="big inv" id="invstart">📋 Inventur je Lagerort</button>
+        <p class="hint">Ort wählen (z. B. Keller) und alles zählen – per Scan, − / + oder ✓. Am Ende wird der Bestand übernommen.</p>
         <label class="big">🧾 Kassenbon fotografieren
           <input class="photo" data-mode="receipt" type="file" accept="image/*" capture="environment" hidden></label>
         <p class="hint">Gekauftes einbuchen – Bon möglichst gerade und vollständig.</p>
@@ -679,10 +681,14 @@ class PicnicGrocyReceipt extends HTMLElement {
   // shelf photo. "Lagerort fertig" sets the counted amounts in Grocy; products
   // nobody counted are set to 0 only after asking.
 
-  startInventory() {
+  async startInventory() {
     this.detail = null;
     this.inv = { loc: null, counts: {}, extra: {}, notes: [], busy: "", confirm: false, result: null, products: null };
     this.render();
+    if (!this.stock || this.stock.error) {
+      await this.loadStock();
+      this.render();
+    }
   }
 
   invItems() {
@@ -1246,7 +1252,7 @@ class PicnicGrocyReceipt extends HTMLElement {
 
   render() {
     if (!this._hass) return;
-    const body = this.tab === "pantry" ? (this.inv ? this.invHtml() : this.pantryHtml()) : this.tab === "cook" ? this.cookHtml() : this.captureHtml();
+    const body = this.tab === "pantry" ? this.pantryHtml() : this.tab === "cook" ? this.cookHtml() : this.inv ? this.invHtml() : this.captureHtml();
     const tabBtn = (id, label) => `<button class="tab ${this.tab === id ? "on" : ""}" data-tab="${id}">${label}</button>`;
     this.shadowRoot.innerHTML = `
       <style>
@@ -1287,7 +1293,7 @@ class PicnicGrocyReceipt extends HTMLElement {
         .red { color: var(--error-color, #d32f2f); font-weight:600; } .orange { color: #ef6c00; font-weight:600; }
         .chips { display:flex; gap:8px; overflow-x:auto; padding:10px 0 4px; }
         .chip { flex:0 0 auto; padding:7px 14px; border-radius:18px; font-size:14px; }
-        .chip.inv { margin-left:auto; border-style:dashed; }
+        .big.inv { background: #8d6e63; border:none; }
         .invrow { display:flex; align-items:center; gap:10px; background: var(--card-background-color); border-radius:12px;
           padding:8px; margin:8px 0; box-shadow: var(--ha-card-box-shadow, 0 1px 3px rgba(0,0,0,.2)); }
         .invrow.done { outline:2px solid #43a047; }
@@ -1345,7 +1351,7 @@ class PicnicGrocyReceipt extends HTMLElement {
       ${this.embedded ? "" : '<div class="toolbar"><ha-menu-button></ha-menu-button><span>Speisekammer</span></div>'}
       <div class="tabs">${tabBtn("pantry", "🧺 Vorrat")}${tabBtn("cook", "🍳 Kochen")}${tabBtn("capture", "📷 Erfassen")}</div>
       <div class="content">${body}</div>
-      ${this.tab === "pantry" && !this.inv ? this.detailHtml() : ""}
+      ${this.tab === "pantry" ? this.detailHtml() : ""}
       ${this.scanner ? this.scanHtml() : ""}
       ${this.toastText ? `<div class="toast">${esc(this.toastText)}</div>` : ""}`;
     this.bind();
