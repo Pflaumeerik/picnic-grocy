@@ -21,7 +21,7 @@ _LOGGER = logging.getLogger(__name__)
 
 PANEL_URL = "kassenbon"
 STATIC_URL = f"/{DOMAIN}_static"
-MODULE_URL = f"{STATIC_URL}/receipt-panel.js?v=0.16.6"
+MODULE_URL = f"{STATIC_URL}/receipt-panel.js?v=0.16.7"
 PANEL_ELEMENT = "picnic-grocy-receipt"
 _VIEWS = f"{DOMAIN}_views_registered"
 _PANEL = f"{DOMAIN}_panel_registered"
@@ -148,6 +148,28 @@ class ProductActionView(HomeAssistantView):
             loc = body.get("location_id")
             return self.json(
                 await pantry.async_action(pid, action, body.get("value"), int(loc) if loc else None)
+            )
+        except (HomeAssistantError, ValueError) as err:
+            return _error(err)
+
+
+class TransferView(HomeAssistantView):
+    """Umlagern: move products from one location to another."""
+
+    url = f"/api/{DOMAIN}/transfer"
+    name = f"api:{DOMAIN}:transfer"
+
+    async def post(self, request: web.Request) -> web.Response:
+        pantry = _coord(request.app["hass"]).pantry
+        try:
+            body = await request.json()
+        except ValueError:
+            body = {}
+        try:
+            return self.json(
+                await pantry.async_transfer(
+                    int(body.get("from") or 0), int(body.get("to") or 0), body.get("product_ids") or []
+                )
             )
         except (HomeAssistantError, ValueError) as err:
             return _error(err)
@@ -295,6 +317,7 @@ async def async_register(hass: HomeAssistant, sidebar: bool = True) -> None:
         hass.http.register_view(RecipeView())
         hass.http.register_view(ScanView())
         hass.http.register_view(InventoryView())
+        hass.http.register_view(TransferView())
         await hass.http.async_register_static_paths(
             [StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "frontend"), False)]
         )

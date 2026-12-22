@@ -69,6 +69,7 @@ class PicnicGrocyReceipt extends HTMLElement {
     this.detail = null;
     this.pics = new Map(); // product id -> object URL | "none"
     this.inv = null; // full inventory of one location (see invHtml)
+    this.mv = null; // Umlagern: move products between locations (see mvHtml)
     // cook tab
     this.recipe = null;
     this.favorites = [];
@@ -632,6 +633,8 @@ class PicnicGrocyReceipt extends HTMLElement {
         </div>
         <p class="hint">Barcodes mit dem Handy scannen – jede Packung wird sofort −1 bzw. +1 gebucht.</p>
         <button class="big inv" id="invstart">📋 Inventur je Lagerort</button>
+        <button class="big mv" id="mvstart">📦 Umlagern</button>
+        <p class="hint">Mehrere Produkte auf einmal von einem Lagerort an einen anderen bringen, z. B. Küche → Keller.</p>
         <p class="hint">Ort wählen (z. B. Keller) und alles zählen – per Scan, − / + oder ✓. Am Ende wird der Bestand übernommen.</p>
         <label class="big">🧾 Kassenbon fotografieren
           <input class="photo" data-mode="receipt" type="file" accept="image/*" capture="environment" hidden></label>
@@ -839,6 +842,128 @@ class PicnicGrocyReceipt extends HTMLElement {
       inv.busy = "";
       this.render();
     }
+  }
+
+  // ------------------------------------------------------------ Umlagern
+  async startMove() {
+    this.mv = { from: null, to: "", sel: {}, busy: "", result: null };
+    this.render();
+    if (!this.stock || this.stock.error) {
+      await this.loadStock();
+      this.render();
+    }
+  }
+
+  mvHtml() {
+    const mv = this.mv;
+    if (!this.stock) return `<div class="center"><div class="spinner"></div></div>`;
+    const locs = this.stock.locations || [];
+    const all = this.stock.products || [];
+    const locName = (id) => (locs.find((l) => String(l.id) === String(id)) || {}).name || "";
+    if (mv.result) {
+      const r = mv.result;
+      return `<div class="center">
+        <p class="ok">✅ ${r.moved.length} Produkte nach ${esc(locName(mv.to))} umgelagert.</p>
+        ${r.moved.length ? `<ul class="invlist">${r.moved.map((m) => `<li>${esc(short(m.name))}: ${num(m.amount)}</li>`).join("")}</ul>` : ""}
+        ${r.failed.length ? `<p class="err">Nicht geklappt: ${r.failed.map((f) => `${esc(f.name)} (${esc(f.message)})`).join(", ")}</p>` : ""}
+        <button id="mvagain" class="primary wide">Weitere umlagern</button>
+        <button id="mvend" class="wide">Fertig</button></div>`;
+    }
+    if (mv.from == null) {
+      const btns = locs
+        .map((l) => {
+          const n = all.filter((p) => p.location_id === l.id).length;
+          return n ? `<button class="wide" data-mvfrom="${l.id}">${esc(l.name)} <span class="hint">${n} Produkte</span></button>` : "";
+        })
+        .join("");
+      return `<h2>📦 Umlagern</h2>
+        <p class="hint">Von wo sollen Sachen weg?</p>
+        ${btns || `<p class="hint">Im Vorrat liegt nichts.</p>`}
+        <button id="mvcancel" class="wide">Abbrechen</button>`;
+    }
+    const items = all.filter((p) => String(p.location_id) === String(mv.from)).sort((a, b) => a.name.localeCompare(b.name));
+    const n = items.filter((p) => mv.sel[p.id]).length;
+    const rows = items
+      .map((p) => `<label class="mvrow"><input type="checkbox" data-mvsel="${p.id}" ${mv.sel[p.id] ? "checked" : ""}>
+          <span class="emoji small-emoji">${p.emoji || "🛒"}</span>
+          <span class="iname">${esc(short(p.name))}<span class="hint"> · ${num(p.amount)}</span></span></label>`)
+      .join("");
+    const targets = locs
+      .filter((l) => String(l.id) !== String(mv.from))
+      .map((l) => `<option value="${l.id}" ${String(l.id) === String(mv.to) ? "selected" : ""}>${esc(l.name)}</option>`)
+      .join("");
+    return `<h2>📦 Umlagern aus ${esc(locName(mv.from))}</h2>
+      <p class="hint">Häkchen setzen bei allem, was woanders liegt. Es wird jeweils die ganze Menge von hier umgelagert.</p>
+      <div class="actions"><button id="mvall">${n === items.length && n ? "Keine" : "Alle"} auswählen</button></div>
+      ${rows}
+      ${mv.busy ? `<div class="center"><div class="spinner"></div><p class="hint">${esc(mv.busy)}</p></div>` : ""}
+      <div class="actions sticky">
+        <label class="locsel">Nach <select id="mvto"><option value="">– Lagerort wählen –</option>${targets}</select></label>
+        <button id="mvback">Zurück</button>
+        <button id="mvgo" class="primary">${n} umlagern</button>
+      </div>`;
+  }
+
+  async mvGo() {
+    const mv = this.mv;
+    const ids = Object.keys(mv.sel).filter((id) => mv.sel[id]).map(Number);
+    if (!ids.length) return this.toast("Bitte Produkte auswählen");
+    if (!mv.to) return this.toast("Bitte wählen, wohin");
+    mv.busy = "Wird umgelagert …";
+    this.render();
+    try {
+      mv.result = await this.api("/transfer", { json: { from: Number(mv.from), to: Number(mv.to), product_ids: ids } });
+      await this.loadStock();
+    } catch (e) {
+      this.toast(`⚠️ ${e.message}`);
+    } finally {
+      mv.busy = "";
+      this.render();
+    }
+  }
+
+  bindMv() {
+    const root = this.shadowRoot;
+    root.querySelector("#mvstart")?.addEventListener("click", () => this.startMove());
+    const mv = this.mv;
+    if (!mv) return;
+    const close = () => {
+      this.mv = null;
+      this.render();
+    };
+    root.querySelector("#mvcancel")?.addEventListener("click", close);
+    root.querySelector("#mvend")?.addEventListener("click", close);
+    root.querySelector("#mvagain")?.addEventListener("click", () => this.startMove());
+    root.querySelector("#mvback")?.addEventListener("click", () => {
+      mv.from = null;
+      mv.sel = {};
+      this.render();
+    });
+    root.querySelectorAll("[data-mvfrom]").forEach((b) =>
+      b.addEventListener("click", () => {
+        mv.from = Number(b.dataset.mvfrom);
+        this.render();
+      })
+    );
+    root.querySelectorAll("[data-mvsel]").forEach((c) =>
+      c.addEventListener("change", () => {
+        mv.sel[c.dataset.mvsel] = c.checked;
+        const n = Object.values(mv.sel).filter(Boolean).length;
+        const go = root.querySelector("#mvgo");
+        if (go) go.textContent = `${n} umlagern`;
+      })
+    );
+    root.querySelector("#mvto")?.addEventListener("change", (e) => {
+      mv.to = e.target.value;
+    });
+    root.querySelector("#mvall")?.addEventListener("click", () => {
+      const items = (this.stock?.products || []).filter((p) => String(p.location_id) === String(mv.from));
+      const allOn = items.length && items.every((p) => mv.sel[p.id]);
+      mv.sel = {};
+      if (!allOn) items.forEach((p) => (mv.sel[p.id] = true));
+      this.render();
+    });
+    root.querySelector("#mvgo")?.addEventListener("click", () => this.mvGo());
   }
 
   async invPhoto(ev) {
@@ -1264,7 +1389,7 @@ class PicnicGrocyReceipt extends HTMLElement {
 
   render() {
     if (!this._hass) return;
-    const body = this.tab === "pantry" ? this.pantryHtml() : this.tab === "cook" ? this.cookHtml() : this.inv ? this.invHtml() : this.captureHtml();
+    const body = this.tab === "pantry" ? this.pantryHtml() : this.tab === "cook" ? this.cookHtml() : this.inv ? this.invHtml() : this.mv ? this.mvHtml() : this.captureHtml();
     const tabBtn = (id, label) => `<button class="tab ${this.tab === id ? "on" : ""}" data-tab="${id}">${label}</button>`;
     this.shadowRoot.innerHTML = `
       <style>
@@ -1319,6 +1444,10 @@ class PicnicGrocyReceipt extends HTMLElement {
         .icount button { flex:0 0 40px; padding:8px 0; font-size:20px; }
         .icount input { width:58px; margin:0; text-align:center; padding:8px 4px; }
         .icount .ok-btn { color:#43a047; font-weight:700; } .icount .undo { color: var(--secondary-text-color); }
+        .big.mv { background: #6d4c41; border:none; }
+        .mvrow { display:flex; align-items:center; gap:10px; padding:10px; margin:6px 0; border-radius:12px; cursor:pointer;
+          background: var(--card-background-color); box-shadow: var(--ha-card-box-shadow, 0 1px 3px rgba(0,0,0,.2)); }
+        .mvrow input { width:22px; height:22px; flex:0 0 22px; } .mvrow .iname { flex:1; }
         .invlist { text-align:left; max-width:420px; margin:8px auto; }
         .chip.on { background: var(--primary-color); color: var(--text-primary-color, #fff); border-color: transparent; }
         .grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap:10px; }
@@ -1409,6 +1538,7 @@ class PicnicGrocyReceipt extends HTMLElement {
     root.querySelectorAll("[data-scan]").forEach((b) => b.addEventListener("click", () => this.openScanner(b.dataset.scan)));
     this.bindScanner();
     this.bindInv();
+    this.bindMv();
     root.querySelector("#pmove")?.addEventListener("change", (e) => this.productAction("move", Number(e.target.value)));
     root.querySelector("#ppic")?.addEventListener("change", (e) => this.productPhoto(e));
     // cook

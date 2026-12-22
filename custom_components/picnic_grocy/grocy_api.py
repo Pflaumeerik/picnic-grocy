@@ -145,6 +145,16 @@ class GrocyClient:
             fields["location_id"] = location_id
         await self._request("POST", f"/stock/products/{product_id}/consume", fields)
 
+    async def transfer(
+        self, product_id: int, amount: float, location_from: int, location_to: int
+    ) -> None:
+        """Move an amount of a product from one location to another (Grocy "Umlagern")."""
+        await self._request(
+            "POST",
+            f"/stock/products/{product_id}/transfer",
+            {"amount": amount, "location_id_from": location_from, "location_id_to": location_to},
+        )
+
     async def open_product(self, product_id: int, amount: float = 1) -> None:
         await self._request("POST", f"/stock/products/{product_id}/open", {"amount": amount})
 

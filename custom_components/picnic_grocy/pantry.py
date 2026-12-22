@@ -347,6 +347,45 @@ class PantryManager:
                 return code[len(BARCODE_PREFIX):]
         return None
 
+    async def async_transfer(
+        self, location_from: int, location_to: int, product_ids: list[int]
+    ) -> dict[str, Any]:
+        """Move everything of these products that lies at location_from to location_to.
+
+        A product that afterwards lies only at the new place also gets it as its default
+        location, so new purchases land there too.
+        """
+        if not location_from or not location_to or location_from == location_to:
+            raise HomeAssistantError("Bitte zwei verschiedene Lagerorte wählen")
+        try:
+            products = {int(p["id"]): p for p in await self.grocy.products()}
+            places = await self._by_location(products)
+        except GrocyError as err:
+            raise HomeAssistantError(f"Grocy: {err}") from err
+        moved, failed = [], []
+        for raw in product_ids or []:
+            try:
+                pid = int(raw)
+            except (TypeError, ValueError):
+                continue
+            product = products.get(pid) or {}
+            name = product.get("name") or f"Produkt {pid}"
+            amount = places.get((pid, location_from), {}).get("amount", 0.0)
+            if amount <= 0:
+                failed.append({"name": name, "message": "liegt dort nicht"})
+                continue
+            try:
+                await self.grocy.transfer(pid, amount, location_from, location_to)
+                others = [loc for (p, loc) in places if p == pid and loc not in (location_from, location_to)]
+                if not others and int(product.get("location_id") or 0) != location_to:
+                    await self.grocy.update_product(pid, {"location_id": location_to})
+                moved.append({"name": name, "amount": amount})
+            except GrocyError as err:
+                failed.append({"name": name, "message": str(err)})
+        _LOGGER.info("Transfer %s -> %s: %s moved, %s failed",
+                     location_from, location_to, len(moved), len(failed))
+        return {"moved": moved, "failed": failed}
+
     async def _move(self, product_id: int, location_id: int) -> None:
         await self.grocy.update_product(product_id, {"location_id": location_id})
         for entry in await self.grocy.stock_entries(product_id):

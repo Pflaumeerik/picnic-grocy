@@ -230,3 +230,23 @@ async def test_inventory_count_scan_and_book(hass: HomeAssistant) -> None:
     # tile actions happen at the tile's location
     await pantry.async_action(4, "consume", location_id=3)
     assert grocy.consumed_at[-1][:3] == (4, 1, 3)
+
+
+async def test_transfer_between_locations(hass: HomeAssistant) -> None:
+    """Umlagern moves the amount at the source location; sole location becomes the default."""
+    entry, _picnic, grocy = await _setup(hass)
+    grocy.transferred = []
+
+    async def transfer(pid, amount, loc_from, loc_to):
+        grocy.transferred.append((pid, amount, loc_from, loc_to))
+
+    grocy.transfer = transfer
+    pid = 4
+    grocy.prods[pid] = {"id": pid, "name": "Bier", "default_best_before_days": 180, "location_id": 3}
+    grocy.stock = [(pid, {"amount": 3, "location_id": 3})]
+    pantry = entry.runtime_data.pantry
+    res = await pantry.async_transfer(3, 2, [pid, 999])
+    assert grocy.transferred == [(pid, 3.0, 3, 2)]
+    assert grocy.prods[pid]["location_id"] == 2
+    assert [m["amount"] for m in res["moved"]] == [3.0]
+    assert len(res["failed"]) == 1
