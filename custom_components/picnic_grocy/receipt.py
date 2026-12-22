@@ -46,7 +46,8 @@ Antworte NUR mit JSON, ohne Erklärung, in genau dieser Form:
    "skip": true bei Pfand, Leergut, Tüten, Zwischensummen und Zahlungszeilen}}]}}
 
 Regeln:
-- Rabatt- und Aktionszeilen ("Rabatt", "-0,50") in den Preis des Artikels darüber einrechnen, nicht als eigene Zeile.
+- Rabatt-, Coupon- und Aktionszeilen ("Rabatt", "Preisvorteil", "-0,50") sind KEINE Artikel: nie als eigene Zeile
+  ausgeben, sondern den Betrag in den Preis des Artikels darüber einrechnen.
 - Zeilen wie "2 x 1,29" gehören zur Zeile darüber: amount 2, unit_price 1.29.
 - Ware nach Gewicht (kg): amount 1, unit_price = Zeilenpreis.
 - product_id nur setzen, wenn der Artikel sicher dasselbe Produkt ist wie in der Liste (Marke darf fehlen,
@@ -98,6 +99,20 @@ def _number(value: Any) -> float | None:
         return None
 
 
+_DISCOUNT = re.compile(
+    r"rabatt|nachlass|coupon|gutschein|preisvorteil|ersparnis|sie sparen|\bpayback\b|\bskonto\b",
+    re.IGNORECASE,
+)
+
+
+def _is_discount(name: str, text: Any, price: Any) -> bool:
+    """Discount and coupon lines are no products (never booked or counted)."""
+    value = _number(price)
+    if value is not None and value < 0:
+        return True
+    return bool(_DISCOUNT.search(f"{name} {text or ''}"))
+
+
 def normalize(data: dict[str, Any], product_ids: set[int]) -> dict[str, Any]:
     """Clean up the AI answer: valid IDs, sane amounts, skip flags."""
     items = []
@@ -116,7 +131,7 @@ def normalize(data: dict[str, Any], product_ids: set[int]) -> dict[str, Any]:
         except (TypeError, ValueError):
             amount = 1
         name = str(raw.get("name") or raw.get("text") or "").strip()
-        if not name:
+        if not name or _is_discount(name, raw.get("text"), raw.get("unit_price")):
             continue
         items.append(
             {

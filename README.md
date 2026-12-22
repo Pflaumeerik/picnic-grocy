@@ -136,7 +136,7 @@ Lieferungen, die es beim Einrichten schon gab, werden nicht automatisch importie
 
 **Komplette Inventur je Lagerort (ab 0.16.0):** Im Reiter Erfassen auf „📋 Inventur je Lagerort“ tippen, Lagerort wählen und zählen (− / +, Zahl eintippen oder ✓ = stimmt). Handy-Scan zählt jede Packung 1, ein Regal-Foto zählt mehrere auf einmal. „Lagerort fertig“ übernimmt die Mengen; nicht Gezähltes wird nur nach Rückfrage auf 0 gesetzt.
 
-**Vorrat, Kochen, Rezept prüfen (ab 0.9.0):** Die Seite „Speisekammer“ hat drei Reiter: Vorrat mit Bildern (nach Lagerort, bald Ablaufendes zuerst, Suche, Aktionen je Produkt), Kochen (KI-Vorschlag aus dem Vorrat, gemerkte Rezepte, Fehlendes in den Picnic-Warenkorb, „Gekocht“ zum Ausbuchen) und Erfassen (Kassenbon, Regal, Rezept prüfen mit Ersatzvorschlägen). Für den Satelliten gibt es `suggest_recipe`, `recipe_answer` und `recipe_cooked`.
+**Vorrat, Kochen, Rezept prüfen (ab 0.9.0):** Die Seite „Speisekammer“ hat drei Reiter: Vorrat mit Bildern (nach Lagerort, bald Ablaufendes zuerst, Suche, Aktionen je Produkt), Kochen (KI-Vorschlag aus dem Vorrat, gemerkte Rezepte, Fehlendes in den Picnic-Warenkorb, „Gekocht“ zum Ausbuchen) und Erfassen (Kassenbon, Regal); „Rezept prüfen“ steht ab 0.16.5 im Reiter Kochen. Für den Satelliten gibt es `suggest_recipe`, `recipe_answer` und `recipe_cooked`.
 
 **Grocy-App in HA:** Adresse `http://a0d7b954-grocy`. Die App liefert ihre API nur aus, wenn in ihren Netzwerk-Einstellungen ein Port eingetragen ist (z. B. `9192`).
 

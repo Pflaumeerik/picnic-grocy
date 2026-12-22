@@ -21,7 +21,7 @@ _LOGGER = logging.getLogger(__name__)
 
 PANEL_URL = "kassenbon"
 STATIC_URL = f"/{DOMAIN}_static"
-MODULE_URL = f"{STATIC_URL}/receipt-panel.js?v=0.16.4"
+MODULE_URL = f"{STATIC_URL}/receipt-panel.js?v=0.16.5"
 PANEL_ELEMENT = "picnic-grocy-receipt"
 _VIEWS = f"{DOMAIN}_views_registered"
 _PANEL = f"{DOMAIN}_panel_registered"

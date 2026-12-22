@@ -155,3 +155,19 @@ async def test_analyze_pdf_receipt(hass: HomeAssistant, tmp_path) -> None:
     assert attachment["media_content_type"] == "application/pdf"
     assert attachment["media_content_id"].endswith(".pdf")
     assert (tmp_path / "kassenbons" / f"{result['receipt_id']}.pdf").exists()
+
+
+def test_discount_lines_are_dropped() -> None:
+    from custom_components.picnic_grocy.receipt import normalize
+
+    data = {
+        "items": [
+            {"name": "Bio Vollmilch", "text": "BIO VOLLM", "amount": 2, "unit_price": 1.29},
+            {"name": "Rabatt", "text": "RABATT 20%", "amount": 1, "unit_price": -0.5},
+            {"name": "Coupon Joghurt", "text": "COUPON", "amount": 1, "unit_price": None},
+            {"name": "Preisvorteil", "text": "PREISVORTEIL", "amount": 1, "unit_price": 0.3},
+            {"name": "Butter", "text": "BUTTER", "amount": 1, "unit_price": 2.19},
+        ]
+    }
+    names = [it["name"] for it in normalize(data, set())["items"]]
+    assert names == ["Bio Vollmilch", "Butter"]

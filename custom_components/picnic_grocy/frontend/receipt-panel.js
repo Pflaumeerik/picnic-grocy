@@ -437,6 +437,7 @@ class PicnicGrocyReceipt extends HTMLElement {
   }
 
   cookHtml() {
+    if (this.recipeCheckActive()) return this.captureHtml(true);
     const favs = this.favorites.length
       ? `<h3>⭐ Gemerkte Rezepte</h3>${this.favorites
           .map((f) => `<div class="fav"><button class="link" data-fav="${f.id}">${esc(f.title)}</button><button class="x" data-del="${f.id}">✕</button></div>`)
@@ -449,6 +450,9 @@ class PicnicGrocyReceipt extends HTMLElement {
       ${this.cookBusy ? `<div class="center"><div class="spinner"></div><p>${esc(this.cookBusy)}</p></div>` : ""}
       ${this.cookError ? `<p class="err">⚠️ ${esc(this.cookError)}</p>` : ""}
       ${this.cooked ? this.cookedHtml() : this.recipe && !this.cookBusy ? this.recipeHtml(this.recipe) : ""}
+      <label class="big third">📖 Rezept prüfen
+        <input class="photo" data-mode="recipe" type="file" accept="image/*,application/pdf" hidden></label>
+      <p class="hint center">Screenshot, Foto oder PDF der Zutatenliste (z. B. Thermomix) – was fehlt, und was passt als Ersatz?</p>
       ${favs}`;
   }
 
@@ -609,8 +613,12 @@ class PicnicGrocyReceipt extends HTMLElement {
       <p class="hint">${on ? "Jeder Scan an der Schublade zählt +1. Schaltet 2 Min. nach dem letzten Scan von selbst zurück." : "Einschalten, um Gekauftes am Scanner einzubuchen."}</p>`;
   }
 
-  captureHtml() {
-    const s = this.state;
+  recipeCheckActive() {
+    return this.mode === "recipe" && this.state !== "start";
+  }
+
+  captureHtml(recipe = false) {
+    const s = this.recipeCheckActive() && !recipe ? "start" : this.state;
     if (s === "start") {
       return `<div class="center">
         ${this.scannerSwitchHtml()}
@@ -627,11 +635,9 @@ class PicnicGrocyReceipt extends HTMLElement {
         <label class="big alt">🧊 Fach oder Regal fotografieren
           <input class="photo" data-mode="shelf" type="file" accept="image/*" capture="environment" hidden></label>
         <p class="hint">Inventur: Was zu sehen ist, wird gezählt und als Bestand übernommen.</p>
-        <label class="big third">📖 Rezept prüfen
-          <input class="photo" data-mode="recipe" type="file" accept="image/*,application/pdf" hidden></label>
-        <p class="hint">Screenshot, Foto oder PDF der Zutatenliste (z. B. Thermomix) – was fehlt, und was passt als Ersatz?</p>
-        <label class="small">oder Kassenbon aus der Galerie bzw. als PDF
+        <label class="big pdf">📄 Kassenbon als PDF oder aus der Galerie
           <input class="photo" data-mode="receipt" type="file" accept="image/*,application/pdf" hidden></label>
+        <p class="hint">Z. B. der digitale Bon aus der Supermarkt-App.</p>
       </div>`;
     }
     if (s === "reading" || s === "booking") {
@@ -1268,10 +1274,12 @@ class PicnicGrocyReceipt extends HTMLElement {
         .tab.on { opacity:1; border-bottom-color: var(--app-header-text-color, #fff); font-weight:600; }
         .content { max-width:760px; margin:0 auto; padding:12px 12px 90px; }
         .center { text-align:center; padding:24px 8px; }
-        .big { display:block; margin:18px auto 8px; padding:20px; border-radius:16px; font-size:21px; cursor:pointer;
+        .big { display:block; width:100%; box-sizing:border-box; border:none; text-align:center;
+          margin:18px auto 8px; padding:20px; border-radius:16px; font-size:21px; cursor:pointer;
           background: var(--primary-color); color: var(--text-primary-color, #fff); }
         .big.alt { background: var(--accent-color, #ff9800); }
         .big.third { background: #5c6bc0; }
+        .big.pdf { background: #00897b; }
         .small { display:inline-block; color: var(--primary-color); cursor:pointer; padding:8px; }
         .head { display:flex; gap:12px; flex-wrap:wrap; } .head label { flex:1 1 140px; }
         label { font-size:13px; color: var(--secondary-text-color); }
