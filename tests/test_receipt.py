@@ -136,11 +136,27 @@ async def test_shelf_photo_sets_inventory(hass: HomeAssistant, tmp_path) -> None
             {"name": "Bio Joghurt", "amount": 4, "product_id": "new", "chilled": True},
         ],
     })
-    assert grocy.inventoried[1]["new_amount"] == 2 and grocy.inventoried[1]["location_id"] == 2
+    # 3 lie elsewhere, 2 were photographed at location 2: only location 2 changes (3 + 2)
+    assert grocy.inventoried[1]["new_amount"] == 5 and grocy.inventoried[1]["location_id"] == 2
     new_id = next(p["id"] for p in grocy.prods.values() if p["name"] == "Bio Joghurt")
     assert grocy.prods[new_id]["location_id"] == 2
     assert grocy.inventoried[new_id]["new_amount"] == 4
     assert booked["created"] == ["Bio Joghurt"]
+    assert {b["name"] for b in booked["booked"]} == {"Spaghetti", "Bio Joghurt"}
+
+
+async def test_shelf_photo_needs_location(hass: HomeAssistant, tmp_path) -> None:
+    """Without a chosen location nothing is booked (it used to land at the default location)."""
+    hass.config.media_dirs = {"local": str(tmp_path)}
+    entry, _, grocy = await _setup(hass)
+    await _with_ai(hass, {"items": [{"text": "Nudeln", "name": "Spaghetti", "amount": 2, "product_id": 1}]})
+    manager = entry.runtime_data.receipts
+    result = await manager.async_analyze(b"x", "image/jpeg", None, "shelf")
+    with pytest.raises(HomeAssistantError):
+        await manager.async_book(result["receipt_id"], {
+            "location_id": "", "items": [{"name": "Spaghetti", "amount": 2, "product_id": 1}],
+        })
+    assert 1 not in grocy.inventoried
 
 
 async def test_analyze_pdf_receipt(hass: HomeAssistant, tmp_path) -> None:

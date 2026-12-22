@@ -357,20 +357,28 @@ class ReceiptManager:
         return {"booked": booked, "created": created, "failed": failed}
 
     async def _book_shelf(self, receipt_id: str, payload: dict[str, Any]) -> dict[str, Any]:
-        """Inventory: set each counted product to the counted amount at the chosen location."""
+        """Inventory: set each counted product to the counted amount at the chosen location.
+
+        Only the stock at that location changes (same rules as the inventory per location),
+        so a product that also lies elsewhere keeps its amount there. A location is required –
+        without one everything used to land at the products' default location.
+        """
         grocy = self.coordinator.grocy
         importer = Importer(grocy, self.coordinator.options)
         try:
             location_id = int(payload.get("location_id") or 0) or None
         except (TypeError, ValueError):
             location_id = None
+        if not location_id:
+            raise HomeAssistantError("Bitte oben wählen, wo fotografiert wurde (Lagerort)")
         try:
             products = {int(p["id"]): p for p in await grocy.products()}
         except GrocyError as err:
             raise HomeAssistantError(f"Grocy: {err}") from err
-        today = date.today()
-        booked, created, failed = [], [], []
+        created, failed = [], []
         created_ids: list[int] = []
+        counts: list[dict[str, Any]] = []
+        names: dict[int, str] = {}
         for item in payload.get("items") or []:
             name = str(item.get("name") or "").strip()
             pid = item.get("product_id")
@@ -393,19 +401,18 @@ class ReceiptManager:
                     product = products.get(int(pid))
                     if product is None:
                         raise GrocyError(f"Produkt {pid} gibt es nicht mehr")
-                days = product.get("default_best_before_days")
-                fields: dict[str, Any] = {
-                    "new_amount": amount,
-                    "best_before_date": best_before(
-                        int(days) if days not in (None, "") else 0, today
-                    ),
-                }
-                if location_id:
-                    fields["location_id"] = location_id
-                await grocy.inventory(int(product["id"]), fields)
-                booked.append({"name": product["name"], "amount": amount})
+                counts.append({"product_id": int(product["id"]), "amount": amount})
+                names[int(product["id"])] = product["name"]
             except (GrocyError, ValueError) as err:
                 failed.append({"name": name, "message": str(err)})
+        result = await self.coordinator.pantry.async_inventory(location_id, counts)
+        failed += result["failed"]
+        bad = {f["name"] for f in result["failed"]}
+        booked = [
+            {"name": names[c["product_id"]], "amount": c["amount"]}
+            for c in counts
+            if names[c["product_id"]] not in bad
+        ]
         await self.async_discard(receipt_id)
         self.coordinator.estimate_later(created_ids)
         return {"booked": booked, "created": created, "failed": failed}

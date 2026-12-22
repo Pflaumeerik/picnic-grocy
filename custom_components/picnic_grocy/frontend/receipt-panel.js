@@ -513,6 +513,10 @@ class PicnicGrocyReceipt extends HTMLElement {
   async book() {
     this.collect();
     const r = this.receipt;
+    if (this.mode === "shelf" && !r.location_id) {
+      this.toast("Bitte oben wählen, wo fotografiert wurde");
+      return;
+    }
     const items = r.items
       .filter((it) => it.choice !== "skip")
       .map((it) => ({
