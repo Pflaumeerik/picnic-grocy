@@ -463,7 +463,9 @@ class PicnicGrocyReceipt extends HTMLElement {
     this.render();
     try {
       const form = new FormData();
-      form.append("image", await shrink(file), "foto.jpg");
+      const pdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+      if (pdf) form.append("image", new Blob([file], { type: "application/pdf" }), "beleg.pdf");
+      else form.append("image", await shrink(file), "foto.jpg");
       form.append("mode", this.mode);
       const result = await this.api("/receipt", { method: "POST", body: form });
       if (this.mode === "recipe") {
@@ -626,10 +628,10 @@ class PicnicGrocyReceipt extends HTMLElement {
           <input class="photo" data-mode="shelf" type="file" accept="image/*" capture="environment" hidden></label>
         <p class="hint">Inventur: Was zu sehen ist, wird gezählt und als Bestand übernommen.</p>
         <label class="big third">📖 Rezept prüfen
-          <input class="photo" data-mode="recipe" type="file" accept="image/*" hidden></label>
-        <p class="hint">Screenshot oder Foto der Zutatenliste (z. B. Thermomix) – was fehlt, und was passt als Ersatz?</p>
-        <label class="small">oder Kassenbon aus der Galerie
-          <input class="photo" data-mode="receipt" type="file" accept="image/*" hidden></label>
+          <input class="photo" data-mode="recipe" type="file" accept="image/*,application/pdf" hidden></label>
+        <p class="hint">Screenshot, Foto oder PDF der Zutatenliste (z. B. Thermomix) – was fehlt, und was passt als Ersatz?</p>
+        <label class="small">oder Kassenbon aus der Galerie bzw. als PDF
+          <input class="photo" data-mode="receipt" type="file" accept="image/*,application/pdf" hidden></label>
       </div>`;
     }
     if (s === "reading" || s === "booking") {

@@ -28,6 +28,15 @@ MEDIA_SUBDIR = "kassenbons"
 MAX_AGE_SECONDS = 2 * 24 * 3600  # unconfirmed photos are deleted after two days
 MAX_IMAGE_BYTES = 12 * 1024 * 1024
 
+
+def media_kind(content_type: str, data: bytes) -> tuple[str, str]:
+    """File suffix and MIME type for an uploaded photo or PDF (PDF from Kaufland & Co.)."""
+    if "pdf" in content_type or data[:5] == b"%PDF-":
+        return ".pdf", "application/pdf"
+    if "png" in content_type:
+        return ".png", "image/png"
+    return ".jpg", "image/jpeg"
+
 INSTRUCTIONS = """Du liest das Foto eines Kassenbons aus einem deutschen Supermarkt.
 Antworte NUR mit JSON, ohne Erklärung, in genau dieser Form:
 {{"store": "Name des Geschäfts", "date": "JJJJ-MM-TT oder null", "total": Gesamtbetrag in Euro oder null,
@@ -181,10 +190,10 @@ class ReceiptManager:
         """
         shelf = mode == "shelf"
         if len(image) > MAX_IMAGE_BYTES:
-            raise HomeAssistantError("Das Foto ist zu groß")
+            raise HomeAssistantError("Das Foto oder PDF ist zu groß")
         products = await self.async_products()
         receipt_id = uuid.uuid4().hex[:12]
-        suffix = ".png" if "png" in content_type else ".jpg"
+        suffix, mime = media_kind(content_type, image)
         path = self.folder / f"{receipt_id}{suffix}"
 
         def _save() -> None:
@@ -194,7 +203,7 @@ class ReceiptManager:
         await self.hass.async_add_executor_job(_save)
         attachment = {
             "media_content_id": f"media-source://media_source/local/{MEDIA_SUBDIR}/{path.name}",
-            "media_content_type": "image/png" if suffix == ".png" else "image/jpeg",
+            "media_content_type": mime,
         }
         if mode == "recipe":
             try:
@@ -215,7 +224,7 @@ class ReceiptManager:
                 [
                     {
                         "media_content_id": f"media-source://media_source/local/{MEDIA_SUBDIR}/{path.name}",
-                        "media_content_type": "image/png" if suffix == ".png" else "image/jpeg",
+                        "media_content_type": mime,
                     }
                 ],
             )

@@ -141,3 +141,17 @@ async def test_shelf_photo_sets_inventory(hass: HomeAssistant, tmp_path) -> None
     assert grocy.prods[new_id]["location_id"] == 2
     assert grocy.inventoried[new_id]["new_amount"] == 4
     assert booked["created"] == ["Bio Joghurt"]
+
+
+async def test_analyze_pdf_receipt(hass: HomeAssistant, tmp_path) -> None:
+    """A PDF receipt (e.g. Kaufland) is stored as .pdf and sent as application/pdf."""
+    hass.config.media_dirs = {"local": str(tmp_path)}
+    entry, _, _ = await _setup(hass)
+    calls = await _with_ai(hass, AI_ANSWER)
+    manager = entry.runtime_data.receipts
+
+    result = await manager.async_analyze(b"%PDF-1.7 bon", "application/octet-stream", "user")
+    attachment = calls[0]["attachments"][0]
+    assert attachment["media_content_type"] == "application/pdf"
+    assert attachment["media_content_id"].endswith(".pdf")
+    assert (tmp_path / "kassenbons" / f"{result['receipt_id']}.pdf").exists()
