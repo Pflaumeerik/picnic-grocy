@@ -170,7 +170,8 @@ class PantryManager:
         grocy = self.grocy
         try:
             if action == "consume":
-                await grocy.consume(product_id, 1, location_id=location_id)
+                return {"ok": True, "transaction_id": await grocy.consume(
+                    product_id, 1, location_id=location_id)}
             elif action == "spoil":
                 await grocy.consume(product_id, 1, spoiled=True, location_id=location_id)
             elif action == "add":
@@ -185,7 +186,7 @@ class PantryManager:
                 }
                 if location_id:
                     fields["location_id"] = location_id
-                await grocy.add_stock(product_id, fields)
+                return {"ok": True, "transaction_id": await grocy.add_stock(product_id, fields)}
             elif action == "open":
                 await grocy.open_product(product_id, 1)
             elif action == "move":
@@ -195,6 +196,8 @@ class PantryManager:
                 if not name:
                     raise HomeAssistantError("Bitte einen Namen eintragen")
                 await grocy.update_product(product_id, {"name": name})
+            elif action == "remove_new":
+                await self._remove_new(product_id)
             elif action == "merge":
                 await self._merge(product_id, int(value))
             elif action == "cart":
@@ -272,14 +275,14 @@ class PantryManager:
             return {"status": "found", "mode": mode, "product_id": pid, "name": name,
                     "amount": stock, "text": name or f"Produkt {pid}"}
         if mode == "add":
-            await self.async_action(pid, "add", location_id=location_id)
-            return {"status": "done", "mode": mode, "product_id": pid, "name": name,
+            booked = await self.async_action(pid, "add", location_id=location_id)
+            return {"status": "done", "transaction_id": booked.get("transaction_id"), "mode": mode, "product_id": pid, "name": name,
                     "amount": stock + 1, "text": f"{name}: +1 (jetzt {_num(stock + 1)})"}
         if stock <= 0:
             return {"status": "done", "mode": mode, "product_id": pid, "name": name,
                     "amount": 0, "text": f"{name}: war nicht im Vorrat"}
-        await self.async_action(pid, "consume")
-        return {"status": "done", "mode": mode, "product_id": pid, "name": name,
+        booked = await self.async_action(pid, "consume")
+        return {"status": "done", "transaction_id": booked.get("transaction_id"), "mode": mode, "product_id": pid, "name": name,
                 "amount": stock - 1, "text": f"{name}: −1 (noch {_num(stock - 1)})"}
 
     # ---- inventory ------------------------------------------------------
@@ -403,6 +406,35 @@ class PantryManager:
         _LOGGER.info("Transfer %s -> %s: %s moved, %s failed",
                      location_from, location_to, len(moved), len(failed))
         return {"moved": moved, "failed": failed}
+
+    async def async_scan_undo(
+        self, product_id: int, transaction_id: str | None, remove_new: bool = False
+    ) -> dict[str, Any]:
+        """Take a scan back: undo the booking, and delete the product if the scan created it."""
+        try:
+            if transaction_id:
+                await self.grocy.undo_transaction(transaction_id)
+            removed = False
+            if remove_new:
+                stock = {int(r["product_id"]): float(r.get("amount") or 0)
+                         for r in await self.grocy.stock_overview()}
+                if stock.get(product_id, 0) <= 0:
+                    await self._remove_new(product_id)
+                    removed = True
+        except GrocyError as err:
+            raise HomeAssistantError(f"Grocy: {err}") from err
+        return {"ok": True, "removed": removed}
+
+    async def _remove_new(self, product_id: int) -> None:
+        """Delete a product created by mistake at the scanner. Never one with stock."""
+        product = await self._product(product_id)
+        if product.get("description") != SCANNER_NOTE:
+            raise HomeAssistantError("Nur am Scanner angelegte Produkte lassen sich hier löschen")
+        for row in await self.grocy.stock_overview():
+            if int(row.get("product_id") or 0) == product_id and float(row.get("amount") or 0) > 0:
+                raise HomeAssistantError("Davon ist noch etwas im Vorrat – erst ausbuchen")
+        await self.grocy.delete_product(product_id)
+        self._pictures.pop(product_id, None)
 
     async def _merge(self, product_id: int, keep_id: int) -> None:
         """A product just created at the scanner is the same as an older one: keep the older one."""

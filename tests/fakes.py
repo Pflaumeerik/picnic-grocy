@@ -76,6 +76,8 @@ class FakeGrocy:
         self.consumed_at: list[tuple[int, float, Any, str]] = []
         self.opened: list[int] = []
         self.pictures: dict[str, bytes] = {}
+        self.bookings: dict[str, tuple[int, dict[str, Any]]] = {}
+        self.undone: list[str] = []
 
     async def system_info(self):
         return {"grocy_version": {"Version": "4.7.1"}}
@@ -96,6 +98,7 @@ class FakeGrocy:
                       transaction_type="consume"):
         self.consumed.append((product_id, amount, spoiled))
         self.consumed_at.append((product_id, amount, location_id, transaction_type))
+        return f"c{len(self.consumed)}"
 
     async def open_product(self, product_id, amount=1):
         self.opened.append(product_id)
@@ -168,6 +171,17 @@ class FakeGrocy:
         if product_id in self.fail_add_for:
             raise GrocyError("boom")
         self.stock.append((product_id, fields))
+        self.bookings[f"a{len(self.stock)}"] = self.stock[-1]
+        return f"a{len(self.stock)}"
+
+    async def undo_transaction(self, transaction_id):
+        self.undone.append(transaction_id)
+        if transaction_id in self.bookings:
+            self.stock.remove(self.bookings.pop(transaction_id))
+
+    async def delete_product(self, product_id):
+        del self.prods[product_id]
+        self.barcodes = {c: p for c, p in self.barcodes.items() if p != product_id}
 
 
 class FakePicnic:

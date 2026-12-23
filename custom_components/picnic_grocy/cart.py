@@ -413,6 +413,7 @@ class CartCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if known := await self.grocy.product_by_barcode(barcode):
                 return {"product_id": int(known["id"]), "name": known.get("name"), "created": False}
             location_id = await self._location_id(location)
+            before = {int(p["id"]) for p in await self.grocy.products()}
             importer = Importer(self.grocy, self.config_entry.runtime_data.options)
             product = await importer.create_plain_product(
                 name, chilled=False, location_id=location_id, description=SCANNER_NOTE
@@ -421,7 +422,7 @@ class CartCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             await self.grocy.add_barcode(pid, barcode, "Am Scanner neu angelegt")
         except GrocyError as err:
             raise HomeAssistantError(f"Grocy: {err}") from err
-        created = product.get("description") == SCANNER_NOTE
+        created = pid not in before
         if location_id:
             self.config_entry.runtime_data.estimate_soon([pid])
         else:

@@ -19,6 +19,13 @@ class GrocyAuthError(GrocyError):
     """API key rejected."""
 
 
+def _transaction_id(rows: Any) -> str | None:
+    """Transaction of a booking, needed to undo it."""
+    if isinstance(rows, list) and rows and isinstance(rows[0], dict):
+        return rows[0].get("transaction_id") or None
+    return None
+
+
 class GrocyClient:
     """Async Grocy client."""
 
@@ -137,13 +144,15 @@ class GrocyClient:
         spoiled: bool = False,
         location_id: int | None = None,
         transaction_type: str = "consume",
-    ) -> None:
+    ) -> str | None:
         fields: dict[str, Any] = {
             "amount": amount, "spoiled": spoiled, "transaction_type": transaction_type,
         }
         if location_id:
             fields["location_id"] = location_id
-        await self._request("POST", f"/stock/products/{product_id}/consume", fields)
+        return _transaction_id(
+            await self._request("POST", f"/stock/products/{product_id}/consume", fields)
+        )
 
     async def transfer(
         self, product_id: int, amount: float, location_from: int, location_to: int
@@ -197,5 +206,17 @@ class GrocyClient:
         """Move stock, journal and barcodes of remove_id to keep_id and delete remove_id."""
         await self._request("POST", f"/stock/products/{keep_id}/merge/{remove_id}")
 
-    async def add_stock(self, product_id: int, fields: dict[str, Any]) -> None:
-        await self._request("POST", f"/stock/products/{product_id}/add", fields)
+    async def undo_transaction(self, transaction_id: str) -> None:
+        """Take back one booking (Grocy "Rückgängig")."""
+        await self._request(
+            "POST", f"/stock/transactions/{quote(transaction_id, safe='')}/undo"
+        )
+
+    async def delete_product(self, product_id: int) -> None:
+        """Delete a product; Grocy removes its barcodes and journal with it."""
+        await self._request("DELETE", f"/objects/products/{product_id}")
+
+    async def add_stock(self, product_id: int, fields: dict[str, Any]) -> str | None:
+        return _transaction_id(
+            await self._request("POST", f"/stock/products/{product_id}/add", fields)
+        )

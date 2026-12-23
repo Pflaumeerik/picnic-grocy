@@ -51,6 +51,8 @@ async function shrink(file, side = MAX_SIDE) {
 }
 
 const LAST_LOC = "speisekammer_last_location";
+const FLASH_MS = 1800; // how long a scan result is shown over the camera
+const AGAIN_MS = 2500; // a package must be out of view this long to count again
 const DRAFTS = "speisekammer_inventory"; // counts not booked yet, per location
 
 class PicnicGrocyReceipt extends HTMLElement {
@@ -749,6 +751,7 @@ class PicnicGrocyReceipt extends HTMLElement {
           ${like.length ? `<optgroup label="Ähnlich">${like.map(opt).join("")}</optgroup>` : ""}
           <optgroup label="Alle Produkte">${others.map(opt).join("")}</optgroup></select></label>
         ${like.length ? `<p class="hint">Ähnlich vorhanden: ${esc(like[0].name)}</p>` : ""}
+        ${inv.result ? "" : `<button data-invdel="${p.id}">🗑 Löschen</button>`}
       </div>`;
     };
     return `<div class="sheet-bg"><div class="sheet" role="dialog">
@@ -885,7 +888,7 @@ class PicnicGrocyReceipt extends HTMLElement {
             <button data-invminus="${p.id}">−</button>
             <input data-invval="${p.id}" type="number" inputmode="decimal" min="0" step="1" value="${c != null ? c : ""}" placeholder="${num(p.amount)}">
             <button data-invplus="${p.id}">+</button>
-            ${c == null ? `<button class="ok-btn" data-invok="${p.id}" title="Menge stimmt">✓</button>` : `<button class="ok-btn undo" data-invundo="${p.id}" title="Zurücksetzen">↺</button>`}
+            ${p.extra || inv.created[p.id] ? `<button data-invdel="${p.id}" title="Entfernen" aria-label="Entfernen">🗑</button>` : c == null ? `<button class="ok-btn" data-invok="${p.id}" title="Menge stimmt">✓</button>` : `<button class="ok-btn undo" data-invundo="${p.id}" title="Zurücksetzen">↺</button>`}
           </div>
         </div>`;
       })
@@ -1149,6 +1152,19 @@ class PicnicGrocyReceipt extends HTMLElement {
       inv.products = null;
       this.render();
     });
+    root.querySelectorAll("[data-invdel]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        const id = Number(b.dataset.invdel);
+        const name = inv.created[id]?.name || inv.extra[id]?.name || "Produkt";
+        if (inv.created[id] && !confirm(`„${name}“ wieder löschen? Es wurde bei dieser Zählung neu angelegt.`)) return;
+        try {
+          await this.invRemove(id);
+          this.toast(`Entfernt: ${name}`);
+        } catch (e) {
+          this.toast(`⚠️ ${e.message}`);
+        }
+      })
+    );
     root.querySelectorAll("[data-newname]").forEach((el) =>
       el.addEventListener("change", () => this.invRename(Number(el.dataset.newname), el.value))
     );
@@ -1277,15 +1293,8 @@ class PicnicGrocyReceipt extends HTMLElement {
     const ext = this.nativeScanner();
     if (ext) {
       this.hookExternalBus();
-      ext.fireMessage({
-        type: "bar_code/scan",
-        payload: {
-          title: this.scanTitle(),
-          description: this.scanner.mode === "count" ? "Jede Packung zählt 1." : this.scanner.mode === "add" ? "Jede Packung wird +1 gebucht." : "Jede Packung wird −1 gebucht.",
-          alternative_option_label: "Fertig",
-        },
-      });
       this.scanner.method = "native";
+      this.nativeHeader();
       return;
     }
     if ("BarcodeDetector" in window && navigator.mediaDevices?.getUserMedia) {
@@ -1295,6 +1304,50 @@ class PicnicGrocyReceipt extends HTMLElement {
     this.scanner.method = "manual";
     this.scanner.message = "Kamera-Scan geht in diesem Browser nicht – Barcode bitte eintippen.";
     this.render();
+  }
+
+  // Text over the camera of the app. Sending "scan" again only swaps the text there
+  // (Android app 2026.11 and later); "notify" would open a dialog that needs an OK.
+  nativeHeader(title, description) {
+    const ext = this.nativeScanner();
+    const sc = this.scanner;
+    if (!ext || sc?.method !== "native") return;
+    const n = sc.log.filter((l) => l.pid && !l.undone).length;
+    const hint = sc.mode === "count" ? "Jede Packung zählt 1." : sc.mode === "add" ? "Jede Packung wird +1 gebucht." : "Jede Packung wird −1 gebucht.";
+    ext.fireMessage({
+      type: "bar_code/scan",
+      payload: {
+        title: title || this.scanTitle(),
+        description: description || (n ? `${n} gescannt. Falsch? Über „Fertig“ entfernen.` : hint),
+        alternative_option_label: "Fertig",
+      },
+    });
+  }
+
+  nativeLiveHeader() {
+    const v = /^(\d{4})\.(\d+)/.exec(this.nativeScanner()?.config?.appVersion || "");
+    return /Android/i.test(navigator.userAgent) && !!v && Number(v[1]) * 100 + Number(v[2]) >= 202611;
+  }
+
+  // Result of a scan: shown for a moment, never to be confirmed.
+  flash(text, ok = true) {
+    const sc = this.scanner;
+    if (!sc) return;
+    clearTimeout(this._flashTimer);
+    const ext = this.nativeScanner();
+    if (ext && sc.method === "native") {
+      ext.fireMessage({ type: "haptic", payload: { hapticType: ok ? "success" : "failure" } });
+      if (!this.nativeLiveHeader()) return;
+      this.nativeHeader(text, " ");
+      this._flashTimer = setTimeout(() => this.scanner === sc && this.nativeHeader(), ok ? FLASH_MS : FLASH_MS * 2);
+      return;
+    }
+    if (navigator.vibrate) navigator.vibrate(ok ? 60 : [80, 60, 80]);
+    sc.flash = { text, ok };
+    this._flashTimer = setTimeout(() => {
+      sc.flash = null;
+      this.shadowRoot.querySelector("#scanflash")?.remove();
+    }, ok ? FLASH_MS : FLASH_MS * 2);
   }
 
   hookExternalBus() {
@@ -1308,12 +1361,12 @@ class PicnicGrocyReceipt extends HTMLElement {
         if (msg && msg.type === "command" && this.scanner) {
           if (msg.command === "bar_code/scan_result") this.onCode(msg.payload?.rawValue, true);
           if (msg.command === "bar_code/aborted") {
-            if (msg.payload?.reason === "alternative_options") {
-              setTimeout(() => this.closeScanner(), 0);
-            } else {
-              this.scanner.method = "paused";
-              this.render();
-            }
+            clearTimeout(this._flashTimer); // the timer would open the camera again
+            const done = msg.payload?.reason === "alternative_options";
+            this.scanner.method = "paused";
+            // "Fertig": first the list of scans, to take wrong ones out
+            if (done && !this.scanner.busy && !this.scanner.log.length) setTimeout(() => this.closeScanner(), 0);
+            else this.render();
           }
         }
       } catch (e) {
@@ -1359,6 +1412,7 @@ class PicnicGrocyReceipt extends HTMLElement {
   }
 
   stopCamera() {
+    clearTimeout(this._flashTimer);
     if (this.scanTimer) clearInterval(this.scanTimer);
     this.scanTimer = null;
     if (this.scanVideo) {
@@ -1370,9 +1424,61 @@ class PicnicGrocyReceipt extends HTMLElement {
     this.unhookExternalBus();
   }
 
-  notifyNative(text) {
-    const ext = this.nativeScanner();
-    if (ext && this.scanner?.method === "native") ext.fireMessage({ type: "bar_code/notify", payload: { message: text } });
+  // One line in the list of scans; with a product it can be taken back.
+  logScan(res, text) {
+    this.scanner.log.unshift({
+      text,
+      pid: Number(res.product_id) || null,
+      mode: res.mode || this.scanner.mode,
+      created: !!res.created,
+      tx: res.transaction_id || null,
+    });
+  }
+
+  async scanUndo(index) {
+    const sc = this.scanner;
+    const e = sc?.log[index];
+    if (!e || !e.pid || e.undone || sc.busy) return;
+    sc.busy = true;
+    this.render();
+    try {
+      if (e.mode === "count") {
+        await this.invTakeBack(e.pid);
+      } else {
+        await this.api("/scan/undo", {
+          json: {
+            product_id: e.pid,
+            transaction_id: e.tx,
+            remove_new: sc.log.some((l) => l.pid === e.pid && l.created),
+          },
+        });
+      }
+      e.undone = true;
+    } catch (err) {
+      this.toast(`⚠️ ${err.message}`);
+    } finally {
+      sc.busy = false;
+      this.render();
+    }
+  }
+
+  // Inventory: one package less; at 0 the product counts as not counted again.
+  async invTakeBack(id) {
+    const inv = this.inv;
+    if (!inv) return;
+    const left = (inv.counts[id] || 0) - 1;
+    if (left > 0) this.invSet(id, left);
+    else await this.invRemove(id);
+  }
+
+  // Take a product out of the counting; one created by this inventory is deleted again.
+  async invRemove(id) {
+    const inv = this.inv;
+    if (inv.created[id]) await this.api(`/product/${id}/remove_new`, { json: {} });
+    delete inv.created[id];
+    delete inv.counts[id];
+    delete inv.extra[id];
+    if (inv.products) inv.products = inv.products.filter((p) => p.id !== id);
   }
 
   async onCode(code, native) {
@@ -1381,11 +1487,15 @@ class PicnicGrocyReceipt extends HTMLElement {
     if (!sc || !code || sc.unknown) return;
     if (sc.busy) {
       // still looking up the last one: remember the next package
-      if (code !== sc.lastCode && !sc.queue.includes(code)) sc.queue.push(code);
+      if (code === sc.lastCode) sc.lastTime = Date.now();
+      else if (!sc.queue.includes(code)) sc.queue.push(code);
       return;
     }
     const now = Date.now();
-    if (code === sc.lastCode && now - sc.lastTime < 3000) return;
+    if (code === sc.lastCode && now - sc.lastTime < AGAIN_MS) {
+      sc.lastTime = now; // still in view: not another package
+      return;
+    }
     sc.lastCode = code;
     sc.lastTime = now;
     sc.busy = true;
@@ -1398,12 +1508,10 @@ class PicnicGrocyReceipt extends HTMLElement {
         });
         this.invCreated(made, res);
         const text = `🆕 ${this.scanCounted(made).replace(/^✅ /, "")}`;
-        sc.log.unshift(text);
-        if (navigator.vibrate) navigator.vibrate(60);
-        this.notifyNative(text);
+        this.logScan(made, text);
+        this.flash(text);
       } else if (res.status === "unknown") {
         if (native) {
-          this.notifyNative("Unbekannt – bitte Namen angeben");
           this.stopCamera();
           sc.method = "paused";
           sc.resume = true; // open the camera again afterwards
@@ -1413,13 +1521,12 @@ class PicnicGrocyReceipt extends HTMLElement {
         if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
       } else {
         const text = res.status === "found" ? this.scanCounted(res) : `✅ ${res.text}`;
-        sc.log.unshift(text);
-        if (navigator.vibrate) navigator.vibrate(60);
-        this.notifyNative(text.replace(/^✅ /, ""));
+        this.logScan(res, text);
+        this.flash(text);
       }
     } catch (e) {
-      sc.log.unshift(`⚠️ ${code}: ${e.message}`);
-      this.notifyNative(`Fehler: ${e.message}`);
+      sc.log.unshift({ text: `⚠️ ${code}: ${e.message}` });
+      this.flash(`⚠️ Nicht erfasst: ${e.message}`, false);
     } finally {
       sc.busy = false;
       sc.lastTime = Date.now(); // a slow lookup must not count the same package twice
@@ -1521,7 +1628,7 @@ class PicnicGrocyReceipt extends HTMLElement {
         json: { barcode: u.barcode, mode: sc.mode, product_id: productId || null, name: name || null, location_id: locationId || null },
       });
       if (sc.mode === "count") this.invCreated(res, u);
-      sc.log.unshift(res.status === "found" ? this.scanCounted(res) : `✅ ${res.text}`);
+      this.logScan(res, res.status === "found" ? this.scanCounted(res) : `✅ ${res.text}`);
       sc.unknown = null;
       if (u.photo && res.created) {
         const form = new FormData();
@@ -1586,8 +1693,13 @@ class PicnicGrocyReceipt extends HTMLElement {
       ${sc.mode === "count" ? "" : `<div class="modes">${modeBtn("consume", "➖ Verbraucht")}${modeBtn("add", "➕ Eingekauft")}</div>`}
       ${body}
       ${sc.busy ? `<div class="spinner"></div>` : ""}
-      <ul class="scanlog">${sc.log.slice(0, 8).map((l) => `<li>${esc(l)}</li>`).join("")}</ul>
-      <button id="scanclose" class="primary">Fertig</button>
+      ${sc.flash ? `<div id="scanflash" class="scanflash ${sc.flash.ok ? "" : "bad"}">${esc(sc.flash.text)}</div>` : ""}
+      <button id="scanclose" class="primary" style="width:100%;margin-top:10px">Fertig</button>
+      ${sc.log.length ? `<h3>Gescannt</h3>` : ""}
+      <ul class="scanlog">${sc.log
+        .map((l, i) => `<li class="${l.undone ? "undone" : ""}"><span>${esc(l.text)}</span>${
+          l.undone ? `<span class="hint">entfernt</span>` : l.pid && (l.mode === "count" || l.tx || l.created) ? `<button data-scanundo="${i}" ${sc.busy ? "disabled" : ""}>Entfernen</button>` : ""}</li>`)
+        .join("")}</ul>
     </div></div>`;
   }
 
@@ -1604,6 +1716,7 @@ class PicnicGrocyReceipt extends HTMLElement {
         this.render();
       })
     );
+    root.querySelectorAll("[data-scanundo]").forEach((b) => b.addEventListener("click", () => this.scanUndo(Number(b.dataset.scanundo))));
     const manual = root.querySelector("#scanmanual");
     const sendManual = () => manual?.value && this.onCode(manual.value, false);
     root.querySelector("#scanmanualok")?.addEventListener("click", sendManual);
@@ -1632,7 +1745,7 @@ class PicnicGrocyReceipt extends HTMLElement {
     });
     root.querySelector("#scanall")?.addEventListener("click", () => this.loadAllProducts());
     root.querySelector("#scanskip")?.addEventListener("click", () => {
-      sc.log.unshift(`⏭ ${sc.unknown.barcode} übersprungen`);
+      sc.log.unshift({ text: `⏭ ${sc.unknown.barcode} übersprungen` });
       sc.unknown = null;
       this.render();
       this.scanResume();
@@ -1737,7 +1850,12 @@ class PicnicGrocyReceipt extends HTMLElement {
         .modes button.on { border-color: var(--primary-color); font-weight:600; }
         #videoslot video { width:100%; max-height:42vh; object-fit:cover; border-radius:12px; background:#000; }
         .scanlog { list-style:none; padding:0; margin:8px 0 0; font-size:15px; }
-        .scanlog li { padding:6px 0; border-bottom:1px solid var(--divider-color); }
+        .scanlog li { display:flex; align-items:center; gap:8px; min-height:44px; padding:4px 0; border-bottom:1px solid var(--divider-color); }
+        .scanlog li span:first-child { flex:1; min-width:0; }
+        .scanlog li.undone span:first-child { text-decoration:line-through; opacity:.6; }
+        .scanlog button { flex:0 0 auto; font-size:14px; padding:9px 12px; }
+        .scanflash { margin:8px 0; padding:14px; border-radius:12px; background:#2e7d32; color:#fff; font-size:17px; font-weight:600; text-align:center; }
+        .scanflash.bad { background:#c62828; }
         .manual { display:flex; gap:8px; } .manual input { flex:1; } .manual button { flex:0 0 auto; }
         .toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); z-index:20; max-width:90%;
           background: var(--primary-text-color); color: var(--primary-background-color); padding:12px 18px; border-radius:12px; font-size:15px; }

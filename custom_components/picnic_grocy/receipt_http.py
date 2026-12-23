@@ -21,7 +21,7 @@ _LOGGER = logging.getLogger(__name__)
 
 PANEL_URL = "kassenbon"
 STATIC_URL = f"/{DOMAIN}_static"
-MODULE_URL = f"{STATIC_URL}/receipt-panel.js?v=0.17.0"
+MODULE_URL = f"{STATIC_URL}/receipt-panel.js?v=0.18.0"
 PANEL_ELEMENT = "picnic-grocy-receipt"
 _VIEWS = f"{DOMAIN}_views_registered"
 _PANEL = f"{DOMAIN}_panel_registered"
@@ -266,6 +266,14 @@ class ScanView(HomeAssistantView):
         try:
             if action == "lookup":
                 return self.json(await pantry.async_scan(barcode, mode))
+            if action == "undo":
+                tx = body.get("transaction_id")
+                return self.json(
+                    await pantry.async_scan_undo(
+                        int(body.get("product_id") or 0), str(tx) if tx else None,
+                        bool(body.get("remove_new")),
+                    )
+                )
             if action == "assign":
                 pid, loc = body.get("product_id"), body.get("location_id")
                 return self.json(
@@ -274,7 +282,7 @@ class ScanView(HomeAssistantView):
                         int(loc) if loc else None,
                     )
                 )
-        except HomeAssistantError as err:
+        except (HomeAssistantError, ValueError) as err:
             return _error(err)
         return self.json_message("Unknown action", HTTPStatus.NOT_FOUND)
 

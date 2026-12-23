@@ -342,3 +342,39 @@ async def test_product_name_from_photo(hass: HomeAssistant, tmp_path) -> None:
     result = await entry.runtime_data.receipts.async_product_name(b"x", "image/jpeg")
     assert result == {"name": "Bonduelle Kidneybohnen 400 g"} and calls[0]["attachments"]
     assert not any((tmp_path / "kassenbons").iterdir())
+
+
+async def test_undo_scan(hass: HomeAssistant) -> None:
+    entry, _picnic, grocy = await _setup(hass)
+    pantry = entry.runtime_data.pantry
+    grocy.barcodes["4000000000001"] = 1
+    before = len(grocy.stock)
+    bought = await pantry.async_scan("4000000000001", "add")
+    assert bought["transaction_id"] and len(grocy.stock) == before + 1
+    await pantry.async_scan_undo(1, bought["transaction_id"])
+    assert len(grocy.stock) == before and 1 in grocy.prods
+
+    # a product created by the wrong scan goes away together with its booking
+    new = await pantry.async_scan_assign("4000000000016", "add", name="Falsch", location_id=2)
+    undone = await pantry.async_scan_undo(new["product_id"], new["transaction_id"], True)
+    assert undone["removed"] and new["product_id"] not in grocy.prods
+    assert "4000000000016" not in grocy.barcodes
+
+    # with stock left the product stays
+    new = await pantry.async_scan_assign("4000000000017", "add", name="Doppelt", location_id=2)
+    again = await pantry.async_scan("4000000000017", "add")
+    undone = await pantry.async_scan_undo(new["product_id"], again["transaction_id"], True)
+    assert not undone["removed"] and new["product_id"] in grocy.prods
+    with pytest.raises(HomeAssistantError):
+        await pantry.async_action(new["product_id"], "remove_new")
+    with pytest.raises(HomeAssistantError):  # never an older product
+        await pantry.async_action(1, "remove_new")
+
+
+async def test_same_name_is_not_new(hass: HomeAssistant) -> None:
+    entry, _picnic, _grocy = await _setup(hass)
+    pantry = entry.runtime_data.pantry
+    first = await pantry.async_scan_assign("4000000000018", "count", name="Mais", location_id=2)
+    second = await pantry.async_scan_assign("4000000000019", "count", name="Mais", location_id=2)
+    assert first["created"] is True and second["created"] is False
+    assert first["product_id"] == second["product_id"]
