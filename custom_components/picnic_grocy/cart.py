@@ -14,7 +14,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .const import BARCODE_PREFIX, DOMAIN, OPT_OPENGTINDB
+from .const import BARCODE_PREFIX, DOMAIN, OPT_OPENGTINDB, SCANNER_NOTE
 from .grocy_api import GrocyClient, GrocyError
 from .off_api import product_lookup
 from .picnic_api import PicnicAuthError, PicnicClient, PicnicError, parse_cart
@@ -383,8 +383,27 @@ class CartCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             result["suggestions_recent"] = True
         return result
 
-    async def async_create_from_barcode(self, barcode: str, name: str) -> dict[str, Any]:
-        """New product for a barcode nobody knew; the barcode is saved with it."""
+    async def _location_id(self, location: str | int | None) -> int | None:
+        """Grocy location by ID or name; None when nothing was chosen."""
+        wanted = str(location or "").strip()
+        if not wanted:
+            return None
+        locations = await self.grocy.locations()
+        for loc in locations:
+            if str(loc.get("name") or "").strip().lower() == wanted.lower():
+                return int(loc["id"])
+        for loc in locations:
+            if str(loc["id"]) == wanted:
+                return int(loc["id"])
+        raise ServiceValidationError(f"Den Lagerort „{wanted}“ gibt es in Grocy nicht")
+
+    async def async_create_from_barcode(
+        self, barcode: str, name: str, location: str | int | None = None
+    ) -> dict[str, Any]:
+        """New product for a barcode nobody knew; the barcode is saved with it.
+
+        location: ID or name of the storage location; empty = the default one.
+        """
         from .importer import Importer  # noqa: PLC0415
 
         barcode, name = barcode.strip(), name.strip()
@@ -393,14 +412,18 @@ class CartCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             if known := await self.grocy.product_by_barcode(barcode):
                 return {"product_id": int(known["id"]), "name": known.get("name"), "created": False}
+            location_id = await self._location_id(location)
             importer = Importer(self.grocy, self.config_entry.runtime_data.options)
             product = await importer.create_plain_product(
-                name, chilled=False, description="Am Scanner angelegt"
+                name, chilled=False, location_id=location_id, description=SCANNER_NOTE
             )
             pid = int(product["id"])
             await self.grocy.add_barcode(pid, barcode, "Am Scanner neu angelegt")
         except GrocyError as err:
             raise HomeAssistantError(f"Grocy: {err}") from err
-        created = product.get("description") == "Am Scanner angelegt"
-        self.config_entry.runtime_data.estimate_later([pid])
+        created = product.get("description") == SCANNER_NOTE
+        if location_id:
+            self.config_entry.runtime_data.estimate_soon([pid])
+        else:
+            self.config_entry.runtime_data.estimate_later([pid])
         return {"product_id": pid, "name": product.get("name"), "created": created}

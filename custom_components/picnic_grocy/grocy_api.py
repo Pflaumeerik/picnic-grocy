@@ -193,5 +193,9 @@ class GrocyClient:
         """Set the stock of a product to new_amount (Grocy books the difference)."""
         await self._request("POST", f"/stock/products/{product_id}/inventory", fields)
 
+    async def merge_products(self, keep_id: int, remove_id: int) -> None:
+        """Move stock, journal and barcodes of remove_id to keep_id and delete remove_id."""
+        await self._request("POST", f"/stock/products/{keep_id}/merge/{remove_id}")
+
     async def add_stock(self, product_id: int, fields: dict[str, Any]) -> None:
         await self._request("POST", f"/stock/products/{product_id}/add", fields)

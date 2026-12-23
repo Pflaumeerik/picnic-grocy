@@ -7,8 +7,9 @@ from typing import Any
 
 from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -17,6 +18,7 @@ from .const import (
     CONF_AUTH_TOKEN,
     DEFAULT_OPTIONS,
     DOMAIN,
+    ESTIMATE_COLLECT_SECONDS,
     EVENT_IMPORTED,
     OPT_AI_BEST_BEFORE,
     OPT_AUTO_IMPORT,
@@ -68,6 +70,9 @@ class PicnicGrocyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.pantry: Any = None  # PantryManager
         self.recipes: Any = None  # RecipeManager
         self.eans: Any = None  # EanFinder
+        self._soon: set[int] = set()  # new products waiting for estimate_later
+        self._soon_cancel: Any = None
+        entry.async_on_unload(self.cancel_soon)
 
     @property
     def options(self) -> dict[str, Any]:
@@ -218,8 +223,11 @@ class PicnicGrocyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
         return result
 
-    def estimate_later(self, product_ids: list[int]) -> None:
-        """New products: pictures, and AI best-before days and storage, in the background."""
+    def estimate_later(self, product_ids: list[int], fix_location: bool = True) -> None:
+        """New products: pictures, and AI best-before days and storage, in the background.
+
+        fix_location=False: somebody chose the location, the AI must not move the product.
+        """
         if not product_ids:
             return
         use_ai = self.options.get(OPT_AI_BEST_BEFORE, True) and bool(
@@ -243,11 +251,33 @@ class PicnicGrocyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if not use_ai:
                 return
             try:
-                await async_estimate(self, product_ids, fix_location=True)
+                await async_estimate(self, product_ids, fix_location=fix_location)
             except HomeAssistantError as err:
                 _LOGGER.warning("Best-before estimate failed: %s", err)
 
         self.hass.async_create_background_task(_run(), f"{DOMAIN} best-before")
+
+    def estimate_soon(self, product_ids: list[int]) -> None:
+        """Like estimate_later for products whose location somebody chose.
+
+        Collected for a minute: taking stock of a whole cellar then needs one AI
+        request per minute instead of one per product.
+        """
+        self._soon.update(product_ids)
+        if self._soon_cancel is None:
+            self._soon_cancel = async_call_later(self.hass, ESTIMATE_COLLECT_SECONDS, self._run_soon)
+
+    @callback
+    def _run_soon(self, _now: Any = None) -> None:
+        self._soon_cancel = None
+        ids, self._soon = sorted(self._soon), set()
+        self.estimate_later(ids, fix_location=False)
+
+    @callback
+    def cancel_soon(self) -> None:
+        if self._soon_cancel is not None:
+            self._soon_cancel()
+            self._soon_cancel = None
 
     def _announce(self, result: ImportResult) -> None:
         summary = result.summary

@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .const import BARCODE_PREFIX
+from .const import BARCODE_PREFIX, SCANNER_NOTE
 from .grocy_api import GrocyError
 from .importer import best_before
 from .off_api import product_image
@@ -190,6 +190,13 @@ class PantryManager:
                 await grocy.open_product(product_id, 1)
             elif action == "move":
                 await self._move(product_id, int(value))
+            elif action == "rename":
+                name = str(value or "").strip()
+                if not name:
+                    raise HomeAssistantError("Bitte einen Namen eintragen")
+                await grocy.update_product(product_id, {"name": name})
+            elif action == "merge":
+                await self._merge(product_id, int(value))
             elif action == "cart":
                 picnic_id = await self._picnic_id(product_id)
                 if not picnic_id:
@@ -226,9 +233,13 @@ class PantryManager:
                                      float(info.get("in_stock") or 0))
 
     async def async_scan_assign(
-        self, barcode: str, mode: str, product_id: int | None = None, name: str | None = None
+        self, barcode: str, mode: str, product_id: int | None = None, name: str | None = None,
+        location_id: int | None = None,
     ) -> dict[str, Any]:
-        """Assign an unknown barcode to an existing product or a new one, then book it."""
+        """Assign an unknown barcode to an existing product or a new one, then book it.
+
+        location_id: storage location of a new product; it is booked there as well.
+        """
         barcode = barcode.strip()
         if product_id:
             try:
@@ -237,24 +248,31 @@ class PantryManager:
             except GrocyError as err:
                 raise HomeAssistantError(f"Grocy: {err}") from err
             pid, pname = int(product_id), product.get("name")
+            location_id, is_new = None, False
         elif name and name.strip():
-            created = await self.coordinator.cart.async_create_from_barcode(barcode, name)
+            created = await self.coordinator.cart.async_create_from_barcode(
+                barcode, name, location_id
+            )
             pid, pname = int(created["product_id"]), created.get("name")
+            is_new = bool(created.get("created"))
         else:
             raise HomeAssistantError("Produkt wählen oder Namen eintragen")
         stock = 0.0
         for row in await self.grocy.stock_overview():
             if int(row.get("product_id") or 0) == pid:
                 stock = float(row.get("amount") or 0)
-        return await self._book_scan(pid, pname, mode, stock)
+        result = await self._book_scan(pid, pname, mode, stock, location_id)
+        return {**result, "created": is_new}
 
-    async def _book_scan(self, pid: int, name: str | None, mode: str, stock: float) -> dict[str, Any]:
+    async def _book_scan(
+        self, pid: int, name: str | None, mode: str, stock: float, location_id: int | None = None
+    ) -> dict[str, Any]:
         if mode == "count":
             # Inventory: only identify the product, the panel counts and books at the end.
             return {"status": "found", "mode": mode, "product_id": pid, "name": name,
                     "amount": stock, "text": name or f"Produkt {pid}"}
         if mode == "add":
-            await self.async_action(pid, "add")
+            await self.async_action(pid, "add", location_id=location_id)
             return {"status": "done", "mode": mode, "product_id": pid, "name": name,
                     "amount": stock + 1, "text": f"{name}: +1 (jetzt {_num(stock + 1)})"}
         if stock <= 0:
@@ -385,6 +403,18 @@ class PantryManager:
         _LOGGER.info("Transfer %s -> %s: %s moved, %s failed",
                      location_from, location_to, len(moved), len(failed))
         return {"moved": moved, "failed": failed}
+
+    async def _merge(self, product_id: int, keep_id: int) -> None:
+        """A product just created at the scanner is the same as an older one: keep the older one."""
+        if product_id == keep_id:
+            raise HomeAssistantError("Bitte ein anderes Produkt wählen")
+        product = await self._product(product_id)
+        await self._product(keep_id)
+        if product.get("description") != SCANNER_NOTE:
+            # Merging deletes the product for good, so only new ones from the scanner.
+            raise HomeAssistantError("Nur am Scanner angelegte Produkte lassen sich zusammenführen")
+        await self.grocy.merge_products(keep_id, product_id)
+        self._pictures.pop(product_id, None)
 
     async def _move(self, product_id: int, location_id: int) -> None:
         await self.grocy.update_product(product_id, {"location_id": location_id})

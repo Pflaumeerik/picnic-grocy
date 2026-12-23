@@ -58,6 +58,7 @@ from .const import (
     SERVICE_REMOVE_FROM_CART,
     SERVICE_SUGGEST_RECIPE,
     SERVICE_FIND_EANS,
+    ATTR_LOCATION,
     ATTR_RETRY,
     ATTR_TRACE,
     ATTR_WAIT,
@@ -145,6 +146,7 @@ CREATE_SCHEMA = vol.Schema(
         vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
         vol.Required(ATTR_BARCODE): cv.string,
         vol.Required(ATTR_NAME): cv.string,
+        vol.Optional(ATTR_LOCATION): cv.string,
     }
 )
 
@@ -224,7 +226,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     async def _create(call: ServiceCall) -> ServiceResponse:
         return await _coordinator(hass, call).cart.async_create_from_barcode(
-            call.data[ATTR_BARCODE], call.data[ATTR_NAME]
+            call.data[ATTR_BARCODE], call.data[ATTR_NAME], call.data.get(ATTR_LOCATION)
         )
 
     async def _estimate(call: ServiceCall) -> ServiceResponse:

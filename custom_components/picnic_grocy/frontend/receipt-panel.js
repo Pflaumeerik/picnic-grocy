@@ -50,6 +50,9 @@ async function shrink(file, side = MAX_SIDE) {
   }
 }
 
+const LAST_LOC = "speisekammer_last_location";
+const DRAFTS = "speisekammer_inventory"; // counts not booked yet, per location
+
 class PicnicGrocyReceipt extends HTMLElement {
   constructor() {
     super();
@@ -698,10 +701,110 @@ class PicnicGrocyReceipt extends HTMLElement {
 
   async startInventory() {
     this.detail = null;
-    this.inv = { loc: null, counts: {}, extra: {}, notes: [], busy: "", confirm: false, result: null, products: null };
+    this.inv = { loc: null, counts: {}, extra: {}, notes: [], created: {}, first: false, review: false, busy: "", confirm: false, result: null, products: null };
     this.render();
     if (!this.stock || this.stock.error) {
       await this.loadStock();
+      this.render();
+    }
+  }
+
+  // Counts survive a reload of the page: one draft per location on this device.
+  drafts() {
+    try {
+      return JSON.parse(localStorage.getItem(DRAFTS) || "{}") || {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  saveDraft(remove = false) {
+    const inv = this.inv;
+    if (!inv || inv.loc == null || (inv.result && !remove)) return;
+    const all = this.drafts();
+    if (remove) delete all[inv.loc];
+    else if (Object.keys(inv.counts).length || Object.keys(inv.created).length) {
+      all[inv.loc] = { counts: inv.counts, extra: inv.extra, notes: inv.notes, created: inv.created, first: inv.first, time: Date.now() };
+    } else if (all[inv.loc]) delete all[inv.loc];
+    else return;
+    try {
+      localStorage.setItem(DRAFTS, JSON.stringify(all));
+    } catch (e) {
+      /* no storage */
+    }
+  }
+
+  // New products of this inventory: fix names, merge duplicates.
+  invReviewHtml() {
+    const inv = this.inv;
+    const list = Object.values(inv.created);
+    const row = (p) => {
+      const others = (inv.products || []).filter((o) => o.id !== p.id);
+      const like = (p.suggestions || []).map((n) => others.find((o) => o.name === n)).filter(Boolean);
+      const opt = (o) => `<option value="${o.id}">${esc(o.name)}</option>`;
+      return `<div class="card">
+        <label>Name<input data-newname="${p.id}" value="${esc(p.name)}"></label>
+        <label>Doppelt? Zusammenführen mit
+          <select data-newmerge="${p.id}"><option value="">– nein, ist neu –</option>
+          ${like.length ? `<optgroup label="Ähnlich">${like.map(opt).join("")}</optgroup>` : ""}
+          <optgroup label="Alle Produkte">${others.map(opt).join("")}</optgroup></select></label>
+        ${like.length ? `<p class="hint">Ähnlich vorhanden: ${esc(like[0].name)}</p>` : ""}
+      </div>`;
+    };
+    return `<div class="sheet-bg"><div class="sheet" role="dialog">
+      <h2>🆕 Neu angelegt (${list.length})</h2>
+      <p class="hint">Namen antippen und ändern. Prüfen ist freiwillig.</p>
+      ${inv.products ? list.map(row).join("") : `<div class="spinner"></div>`}
+      <button id="invreviewclose" class="primary">Fertig</button>
+    </div></div>`;
+  }
+
+  async invOpenReview() {
+    this.inv.review = true;
+    this.render();
+    try {
+      this.inv.products = await this.api("/products");
+    } catch (e) {
+      this.inv.products = [];
+      this.toast(`⚠️ ${e.message}`);
+    }
+    this.render();
+  }
+
+  async invRename(id, name) {
+    const inv = this.inv;
+    const old = inv.created[id]?.name;
+    name = name.trim();
+    if (!name || name === old) return;
+    try {
+      await this.api(`/product/${id}/rename`, { json: { value: name } });
+      inv.created[id].name = name;
+      if (inv.extra[id]) inv.extra[id].name = name;
+      this.saveDraft();
+      this.toast("Name geändert");
+    } catch (e) {
+      this.toast(`⚠️ ${e.message}`);
+    }
+  }
+
+  async invMerge(id, keepId) {
+    const inv = this.inv;
+    const keep = inv.products.find((p) => p.id === keepId);
+    if (!keep || !confirm(`„${inv.created[id].name}“ mit „${keep.name}“ zusammenführen? Das lässt sich nicht rückgängig machen.`)) {
+      this.render();
+      return;
+    }
+    try {
+      await this.api(`/product/${id}/merge`, { json: { value: keepId } });
+      const n = inv.counts[id];
+      if (n != null && !inv.result) this.invAddProduct(keepId, keep.name, 0, n);
+      delete inv.counts[id];
+      delete inv.extra[id];
+      delete inv.created[id];
+      inv.products = inv.products.filter((p) => p.id !== id);
+      this.toast(`Zusammengeführt mit ${keep.name}`);
+    } catch (e) {
+      this.toast(`⚠️ ${e.message}`);
       this.render();
     }
   }
@@ -745,14 +848,16 @@ class PicnicGrocyReceipt extends HTMLElement {
         ${r.changed.length ? `<ul class="invlist">${r.changed.map((c) => `<li>${esc(short(c.name))}: ${num(c.before)} → <b>${num(c.after)}</b></li>`).join("")}</ul>` : ""}
         ${r.failed.length ? `<p class="err">Nicht geklappt: ${r.failed.map((f) => esc(f.name)).join(", ")}</p>` : ""}
         ${nextLocs.length ? `<button id="invnext" class="primary wide">Nächster Lagerort</button>` : ""}
-        <button id="invend" class="wide">Inventur beenden</button></div>`;
+        ${Object.keys(inv.created).length ? `<button id="invreview" class="wide">🆕 Neu angelegt prüfen (${Object.keys(inv.created).length})</button>` : ""}
+        <button id="invend" class="wide">Inventur beenden</button></div>${inv.review ? this.invReviewHtml() : ""}`;
     }
     if (inv.loc == null) {
       const all = this.stock.products;
+      const drafts = this.drafts();
       const locs = this.stock.locations
         .map((l) => {
           const n = all.filter((p) => p.location_id === l.id).length;
-          const done = inv.done?.includes(l.id) ? " ✅" : "";
+          const done = drafts[l.id] ? ` · angefangen (${Object.keys(drafts[l.id].counts || {}).length})` : inv.done?.includes(l.id) ? " ✅" : "";
           return `<button class="wide" data-invloc="${l.id}">${esc(l.name)} <span class="hint">${n} Produkte${done}</span></button>`;
         })
         .join("");
@@ -795,7 +900,11 @@ class PicnicGrocyReceipt extends HTMLElement {
         <label class="btn">🧊 Regal-Foto<input id="invphoto" type="file" accept="image/*" capture="environment" hidden></label>
         <button id="invaddbtn">➕ Produkt</button>
       </div>
-      ${inv.products ? `<div class="manual"><select id="invpick"><option value="">– Produkt wählen –</option>${prodOpts}</select><button id="invpickok">Dazu</button></div>` : ""}
+      <button id="invfirst" class="scanswitch ${inv.first ? "on" : ""}" style="margin-top:10px">
+        <span>⚡ Erstaufnahme</span><span class="sw"><span></span></span></button>
+      <p class="hint">${inv.first ? "Unbekannte Barcodes werden beim Scannen sofort hier angelegt. Nur ohne gefundenen Namen hält der Scanner an." : "Einschalten, wenn viele Produkte noch unbekannt sind."}</p>
+      ${Object.keys(inv.created).length ? `<button id="invreview" class="wide">🆕 Neu angelegt prüfen (${Object.keys(inv.created).length})</button>` : ""}
+      ${inv.products && !inv.review ? `<div class="manual"><select id="invpick"><option value="">– Produkt wählen –</option>${prodOpts}</select><button id="invpickok">Dazu</button></div>` : ""}
       ${inv.busy ? `<div class="center"><div class="spinner"></div><p class="hint">${esc(inv.busy)}</p></div>` : ""}
       ${inv.notes.length ? `<p class="hint">Auf dem Foto, aber nicht zugeordnet: ${inv.notes.map(esc).join(", ")} – bitte scannen oder über „➕ Produkt“ zählen.</p>` : ""}
       ${rows || `<p class="hint center">Laut Vorrat liegt hier nichts. Scanne, was du findest.</p>`}
@@ -803,7 +912,7 @@ class PicnicGrocyReceipt extends HTMLElement {
         <button id="invback">Zurück</button>
         <button id="invfinish" class="primary">Lagerort fertig</button>
       </div>
-      ${inv.confirm ? this.invConfirmHtml(items) : ""}`;
+      ${inv.confirm ? this.invConfirmHtml(items) : ""}${inv.review ? this.invReviewHtml() : ""}`;
   }
 
   invConfirmHtml(items) {
@@ -835,6 +944,7 @@ class PicnicGrocyReceipt extends HTMLElement {
     try {
       inv.result = await this.api("/inventory", { json: { location_id: inv.loc, counts, zero } });
       inv.done = [...(inv.done || []), Number(inv.loc)];
+      this.saveDraft(true);
       await this.loadStock();
     } catch (e) {
       this.toast(`⚠️ ${e.message}`);
@@ -1010,17 +1120,41 @@ class PicnicGrocyReceipt extends HTMLElement {
     root.querySelectorAll("[data-invloc]").forEach((b) =>
       b.addEventListener("click", () => {
         inv.loc = Number(b.dataset.invloc);
-        inv.counts = {};
-        inv.extra = {};
-        inv.notes = [];
+        const draft = this.drafts()[inv.loc] || {};
+        inv.counts = draft.counts || {};
+        inv.extra = draft.extra || {};
+        inv.notes = draft.notes || [];
+        inv.created = draft.created || {};
+        inv.first = !!draft.first;
         this.render();
+        if (draft.time) {
+          const t = new Date(draft.time);
+          this.toast(`Zählung vom ${t.toLocaleDateString("de-DE")}, ${t.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} geladen`);
+        }
       })
     );
     root.querySelector("#invback")?.addEventListener("click", () => {
       if (Object.keys(inv.counts).length && !confirm("Gezähltes verwerfen?")) return;
+      this.saveDraft(true);
       inv.loc = null;
       this.render();
     });
+    root.querySelector("#invfirst")?.addEventListener("click", () => {
+      inv.first = !inv.first;
+      this.render();
+    });
+    root.querySelector("#invreview")?.addEventListener("click", () => this.invOpenReview());
+    root.querySelector("#invreviewclose")?.addEventListener("click", () => {
+      inv.review = false;
+      inv.products = null;
+      this.render();
+    });
+    root.querySelectorAll("[data-newname]").forEach((el) =>
+      el.addEventListener("change", () => this.invRename(Number(el.dataset.newname), el.value))
+    );
+    root.querySelectorAll("[data-newmerge]").forEach((el) =>
+      el.addEventListener("change", () => el.value && this.invMerge(Number(el.dataset.newmerge), Number(el.value)))
+    );
     const item = (id) => this.invItems().find((p) => p.id === Number(id));
     root.querySelectorAll("[data-invplus]").forEach((b) =>
       b.addEventListener("click", () => {
@@ -1114,7 +1248,7 @@ class PicnicGrocyReceipt extends HTMLElement {
 
   openScanner(mode) {
     this.detail = null;
-    this.scanner = { mode, log: [], unknown: null, busy: false, products: null, message: "" };
+    this.scanner = { mode, log: [], queue: [], unknown: null, busy: false, products: null, message: "" };
     this.render();
     this.startCamera();
   }
@@ -1244,7 +1378,12 @@ class PicnicGrocyReceipt extends HTMLElement {
   async onCode(code, native) {
     code = String(code || "").trim();
     const sc = this.scanner;
-    if (!sc || !code || sc.busy) return;
+    if (!sc || !code || sc.unknown) return;
+    if (sc.busy) {
+      // still looking up the last one: remember the next package
+      if (code !== sc.lastCode && !sc.queue.includes(code)) sc.queue.push(code);
+      return;
+    }
     const now = Date.now();
     if (code === sc.lastCode && now - sc.lastTime < 3000) return;
     sc.lastCode = code;
@@ -1252,13 +1391,25 @@ class PicnicGrocyReceipt extends HTMLElement {
     sc.busy = true;
     try {
       const res = await this.api("/scan/lookup", { json: { barcode: code, mode: sc.mode } });
-      if (res.status === "unknown") {
+      if (res.status === "unknown" && sc.mode === "count" && this.inv?.first && res.name) {
+        // first intake: the databases know the name, create it here without asking
+        const made = await this.api("/scan/assign", {
+          json: { barcode: code, mode: sc.mode, name: res.name, location_id: Number(this.inv.loc) },
+        });
+        this.invCreated(made, res);
+        const text = `🆕 ${this.scanCounted(made).replace(/^✅ /, "")}`;
+        sc.log.unshift(text);
+        if (navigator.vibrate) navigator.vibrate(60);
+        this.notifyNative(text);
+      } else if (res.status === "unknown") {
         if (native) {
-          this.notifyNative("Unbekannt – bitte in der App zuordnen");
+          this.notifyNative("Unbekannt – bitte Namen angeben");
           this.stopCamera();
           sc.method = "paused";
+          sc.resume = true; // open the camera again afterwards
         }
         sc.unknown = res;
+        if (!this.stock || this.stock.error) await this.loadStock(); // for the locations
         if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
       } else {
         const text = res.status === "found" ? this.scanCounted(res) : `✅ ${res.text}`;
@@ -1271,11 +1422,95 @@ class PicnicGrocyReceipt extends HTMLElement {
       this.notifyNative(`Fehler: ${e.message}`);
     } finally {
       sc.busy = false;
+      sc.lastTime = Date.now(); // a slow lookup must not count the same package twice
+      this.render();
+      this.nextQueued(native);
+    }
+  }
+
+  nextQueued(native) {
+    const sc = this.scanner;
+    if (sc && !sc.unknown && !sc.busy && sc.queue.length) this.onCode(sc.queue.shift(), native);
+  }
+
+  invCreated(res, info) {
+    if (!this.inv || !res.created) return;
+    this.inv.created[res.product_id] = {
+      id: Number(res.product_id),
+      name: res.name,
+      suggestions: info.recent ? [] : info.suggestions || [],
+    };
+  }
+
+  scanResume() {
+    // unknown barcode settled: on with the camera without another tap
+    const sc = this.scanner;
+    if (!sc) return;
+    const native = !!sc.resume;
+    if (sc.resume) {
+      sc.resume = false;
+      this.startCamera();
+      this.render();
+    }
+    this.nextQueued(native);
+  }
+
+  async scanPhoto(ev) {
+    const file = ev.target.files && ev.target.files[0];
+    const sc = this.scanner;
+    const u = sc?.unknown;
+    if (!file || !u) return;
+    sc.busy = true;
+    this.render();
+    try {
+      u.photo = await shrink(file, 1000);
+      const form = new FormData();
+      form.append("image", u.photo, "produkt.jpg");
+      const r = await this.api("/scan/name", { method: "POST", body: form });
+      if (r.name) u.name = r.name;
+      else this.toast("Name nicht lesbar – bitte eintippen");
+    } catch (e) {
+      this.toast(`⚠️ ${e.message}`);
+    } finally {
+      sc.busy = false;
       this.render();
     }
   }
 
-  async scanAssign(productId, name) {
+  // Storage location for new products: the last chosen one is preselected (per device).
+  lastLocation() {
+    let id = this._lastLoc;
+    try {
+      id = id || localStorage.getItem(LAST_LOC);
+    } catch (e) {
+      /* no storage */
+    }
+    return (this.stock?.locations || []).some((l) => String(l.id) === String(id)) ? String(id) : "";
+  }
+
+  rememberLocation(id) {
+    this._lastLoc = String(id);
+    try {
+      localStorage.setItem(LAST_LOC, this._lastLoc);
+    } catch (e) {
+      /* no storage */
+    }
+  }
+
+  scanLocationHtml() {
+    const locs = this.stock?.locations || [];
+    if (!locs.length) return "";
+    if (this.scanner.mode === "count" && this.inv) {
+      const here = locs.find((l) => String(l.id) === String(this.inv.loc));
+      return here ? `<p class="hint">Lagerort: <b>${esc(here.name)}</b> (aus der Inventur)</p>` : "";
+    }
+    const sel = this.scanner.unknown.location ?? this.lastLocation();
+    return `<label>Lagerort<select id="scanloc"><option value="">– Lagerort wählen –</option>${locs
+      .map((l) => `<option value="${l.id}" ${String(l.id) === String(sel) ? "selected" : ""}>${esc(l.name)}</option>`)
+      .join("")}</select></label>`;
+  }
+
+  async scanAssign(productId, name, locationId) {
     const sc = this.scanner;
     const u = sc?.unknown;
     if (!u) return;
@@ -1283,15 +1518,22 @@ class PicnicGrocyReceipt extends HTMLElement {
     this.render();
     try {
       const res = await this.api("/scan/assign", {
-        json: { barcode: u.barcode, mode: sc.mode, product_id: productId || null, name: name || null },
+        json: { barcode: u.barcode, mode: sc.mode, product_id: productId || null, name: name || null, location_id: locationId || null },
       });
+      if (sc.mode === "count") this.invCreated(res, u);
       sc.log.unshift(res.status === "found" ? this.scanCounted(res) : `✅ ${res.text}`);
       sc.unknown = null;
+      if (u.photo && res.created) {
+        const form = new FormData();
+        form.append("image", u.photo, "produkt.jpg");
+        this.api(`/product/${res.product_id}/picture`, { method: "POST", body: form }).catch(() => {});
+      }
     } catch (e) {
       this.toast(`⚠️ ${e.message}`);
     } finally {
       sc.busy = false;
       this.render();
+      if (!sc.unknown) this.scanResume();
     }
   }
 
@@ -1317,6 +1559,8 @@ class PicnicGrocyReceipt extends HTMLElement {
         <div class="card">
           <p><b>Unbekannter Barcode</b> <span class="hint">${esc(u.barcode)}</span></p>
           <label>Neues Produkt<input id="scanname" value="${esc(u.name)}" placeholder="Name eintippen"></label>
+          <label class="btn" style="display:block;margin:8px 0">📷 Name vom Foto lesen<input id="scanphoto" type="file" accept="image/*" capture="environment" hidden></label>
+          ${this.scanLocationHtml()}
           <button class="primary" id="scannew" ${sc.busy ? "disabled" : ""}>Neu anlegen</button>
           <p class="hint" style="margin-top:14px">…oder schon im Vorrat?${u.recent && !sc.products ? " (zuletzt gekauft)" : ""}</p>
           <select id="scanpick"><option value="">– Produkt wählen –</option>${opts}</select>
@@ -1367,9 +1611,16 @@ class PicnicGrocyReceipt extends HTMLElement {
     root.querySelector("#scanagain")?.addEventListener("click", () => this.startCamera());
     root.querySelector("#scannew")?.addEventListener("click", () => {
       const name = root.querySelector("#scanname")?.value.trim();
-      if (name) this.scanAssign(null, name);
-      else this.toast("Bitte einen Namen eintragen");
+      if (!name) return this.toast("Bitte einen Namen eintragen");
+      const select = root.querySelector("#scanloc");
+      if (select && !select.value) return this.toast("Bitte einen Lagerort wählen");
+      if (select) this.rememberLocation(select.value);
+      const loc = select ? select.value : sc.mode === "count" ? this.inv?.loc : null;
+      this.scanAssign(null, name, loc ? Number(loc) : null);
     });
+    // keep the input when the sheet is drawn again
+    root.querySelector("#scanname")?.addEventListener("input", (e) => (sc.unknown.name = e.target.value));
+    root.querySelector("#scanloc")?.addEventListener("change", (e) => (sc.unknown.location = e.target.value));
     root.querySelector("#scanpickok")?.addEventListener("click", async () => {
       const v = root.querySelector("#scanpick")?.value;
       if (!v) return this.toast("Bitte ein Produkt wählen");
@@ -1384,11 +1635,14 @@ class PicnicGrocyReceipt extends HTMLElement {
       sc.log.unshift(`⏭ ${sc.unknown.barcode} übersprungen`);
       sc.unknown = null;
       this.render();
+      this.scanResume();
     });
+    root.querySelector("#scanphoto")?.addEventListener("change", (e) => this.scanPhoto(e));
   }
 
   render() {
     if (!this._hass) return;
+    this.saveDraft();
     const body = this.tab === "pantry" ? this.pantryHtml() : this.tab === "cook" ? this.cookHtml() : this.inv ? this.invHtml() : this.mv ? this.mvHtml() : this.captureHtml();
     const tabBtn = (id, label) => `<button class="tab ${this.tab === id ? "on" : ""}" data-tab="${id}">${label}</button>`;
     this.shadowRoot.innerHTML = `

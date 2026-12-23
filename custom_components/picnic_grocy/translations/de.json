@@ -340,6 +340,10 @@
         "name": {
           "name": "Name",
           "description": "Produktname"
+        },
+        "location": {
+          "name": "Lagerort",
+          "description": "Name oder ID des Lagerorts in Grocy. Leer = Standard-Lagerort."
         }
       }
     },

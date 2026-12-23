@@ -157,6 +157,10 @@ class FakeGrocy:
         self.prods[pid] = {"id": pid, **fields}
         return pid
 
+    async def merge_products(self, keep_id, remove_id):
+        del self.prods[remove_id]
+        self.barcodes = {c: keep_id if p == remove_id else p for c, p in self.barcodes.items()}
+
     async def add_barcode(self, product_id, barcode, note):
         self.barcodes[barcode] = product_id
 

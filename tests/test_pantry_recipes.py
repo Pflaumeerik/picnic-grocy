@@ -1,8 +1,14 @@
 """Pantry view, product actions, pictures and recipes."""
 
+from datetime import timedelta
 import json
 
+import pytest
+
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from custom_components.picnic_grocy.const import DOMAIN
 from custom_components.picnic_grocy.pantry import emoji_for
@@ -250,3 +256,89 @@ async def test_transfer_between_locations(hass: HomeAssistant) -> None:
     assert grocy.prods[pid]["location_id"] == 2
     assert [m["amount"] for m in res["moved"]] == [3.0]
     assert len(res["failed"]) == 1
+
+
+async def test_new_product_asks_for_location(hass: HomeAssistant) -> None:
+    from unittest.mock import patch
+
+    entry, _picnic, grocy = await _setup(hass)
+    pantry = entry.runtime_data.pantry
+    later_path = "custom_components.picnic_grocy.coordinator.PicnicGrocyCoordinator.estimate_soon"
+    with patch(later_path) as later:
+        done = await pantry.async_scan_assign("4000000000011", "add", name="Bohnen", location_id=2)
+    pid = done["product_id"]
+    assert grocy.prods[pid]["location_id"] == 2
+    assert grocy.stock[-1][0] == pid and grocy.stock[-1][1]["location_id"] == 2
+    later.assert_called_once_with([pid])
+    assert done["created"] is True
+
+    # inventory: only identified, the product still gets the open location
+    with patch(later_path):
+        found = await pantry.async_scan_assign("4000000000012", "count", name="Mais", location_id=2)
+    assert found["status"] == "found" and grocy.prods[found["product_id"]]["location_id"] == 2
+    assert grocy.stock[-1][0] == pid
+
+
+async def test_ai_keeps_chosen_location(hass: HomeAssistant) -> None:
+    from unittest.mock import patch
+
+    entry, _picnic, grocy = await _setup(hass)
+
+    async def locations():
+        return [{"id": 2, "name": "Kühlschrank"}, {"id": 3, "name": "Vorrat"},
+                {"id": 4, "name": "Tiefkühler"}]
+
+    grocy.locations = locations
+    pid = max(grocy.prods) + 1
+    calls = await _ai(hass, {"items": [{"id": pid, "days": 300, "days_after_open": 3, "storage": "freezer"}]})
+    with (
+        patch.object(entry.runtime_data.pantry, "async_fetch_pictures"),
+        patch.object(entry.runtime_data.eans, "async_run"),
+    ):
+        created = await hass.services.async_call(
+            DOMAIN, "create_from_barcode",
+            {"barcode": "4000000000013", "name": "Erbsen", "location": "vorrat"},
+            blocking=True, return_response=True,
+        )
+        assert not calls  # collected first
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=61))
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert created["product_id"] == pid and calls
+    assert grocy.prods[pid]["default_best_before_days"] == 300
+    assert grocy.prods[pid]["location_id"] == 3
+
+
+async def test_unknown_location_creates_nothing(hass: HomeAssistant) -> None:
+    import pytest
+    from homeassistant.exceptions import ServiceValidationError
+
+    _entry, _picnic, grocy = await _setup(hass)
+    before = len(grocy.prods)
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN, "create_from_barcode",
+            {"barcode": "4000000000014", "name": "Senf", "location": "Mond"}, blocking=True,
+        )
+    assert len(grocy.prods) == before
+
+
+async def test_rename_and_merge_new_product(hass: HomeAssistant) -> None:
+    entry, _picnic, grocy = await _setup(hass)
+    pantry = entry.runtime_data.pantry
+    created = await pantry.async_scan_assign("4000000000015", "count", name="Bohnen", location_id=2)
+    pid = created["product_id"]
+    await pantry.async_action(pid, "rename", "Kidneybohnen")
+    assert grocy.prods[pid]["name"] == "Kidneybohnen"
+    with pytest.raises(HomeAssistantError):  # an old product is never merged away
+        await pantry.async_action(1, "merge", pid)
+    await pantry.async_action(pid, "merge", 1)
+    assert pid not in grocy.prods and grocy.barcodes["4000000000015"] == 1
+
+
+async def test_product_name_from_photo(hass: HomeAssistant, tmp_path) -> None:
+    hass.config.media_dirs = {"local": str(tmp_path)}
+    entry, _, _ = await _setup(hass)
+    calls = await _ai(hass, {"name": " Bonduelle Kidneybohnen 400 g "})
+    result = await entry.runtime_data.receipts.async_product_name(b"x", "image/jpeg")
+    assert result == {"name": "Bonduelle Kidneybohnen 400 g"} and calls[0]["attachments"]
+    assert not any((tmp_path / "kassenbons").iterdir())

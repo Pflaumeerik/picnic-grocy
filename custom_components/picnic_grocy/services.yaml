@@ -108,6 +108,11 @@ create_from_barcode:
       example: "Shampoo"
       selector:
         text:
+    location:
+      required: false
+      example: "Keller"
+      selector:
+        text:
     config_entry_id:
       required: false
       selector:

@@ -21,7 +21,7 @@ _LOGGER = logging.getLogger(__name__)
 
 PANEL_URL = "kassenbon"
 STATIC_URL = f"/{DOMAIN}_static"
-MODULE_URL = f"{STATIC_URL}/receipt-panel.js?v=0.16.7"
+MODULE_URL = f"{STATIC_URL}/receipt-panel.js?v=0.17.0"
 PANEL_ELEMENT = "picnic-grocy-receipt"
 _VIEWS = f"{DOMAIN}_views_registered"
 _PANEL = f"{DOMAIN}_panel_registered"
@@ -254,6 +254,8 @@ class ScanView(HomeAssistantView):
     name = f"api:{DOMAIN}:scan"
 
     async def post(self, request: web.Request, action: str) -> web.Response:
+        if action == "name":
+            return await self._name(request)
         pantry = _coord(request.app["hass"]).pantry
         try:
             body = await request.json()
@@ -265,15 +267,35 @@ class ScanView(HomeAssistantView):
             if action == "lookup":
                 return self.json(await pantry.async_scan(barcode, mode))
             if action == "assign":
-                pid = body.get("product_id")
+                pid, loc = body.get("product_id"), body.get("location_id")
                 return self.json(
                     await pantry.async_scan_assign(
-                        barcode, mode, int(pid) if pid else None, body.get("name")
+                        barcode, mode, int(pid) if pid else None, body.get("name"),
+                        int(loc) if loc else None,
                     )
                 )
         except HomeAssistantError as err:
             return _error(err)
         return self.json_message("Unknown action", HTTPStatus.NOT_FOUND)
+
+    async def _name(self, request: web.Request) -> web.Response:
+        """Photo of a package nobody knows: the AI reads the product name."""
+        try:
+            image, content_type = b"", "image/jpeg"
+            async for part in await request.multipart():
+                if part.name == "image":
+                    content_type = part.headers.get("Content-Type", content_type)
+                    image = bytes(await part.read(decode=False))
+            if not image:
+                raise HomeAssistantError("Kein Foto erhalten")
+            return self.json(
+                await _manager(request.app["hass"]).async_product_name(image, content_type)
+            )
+        except HomeAssistantError as err:
+            return _error(err)
+        except Exception as err:  # AI errors: show them in the panel
+            _LOGGER.exception("Reading the product name failed")
+            return _error(err)
 
 
 class InventoryView(HomeAssistantView):

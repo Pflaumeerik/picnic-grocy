@@ -76,6 +76,13 @@ Produktliste (ID: Name):
 """
 
 
+NAME_INSTRUCTIONS = """Das Foto zeigt die Verpackung eines Produkts aus einem Haushalt.
+Lies den Produktnamen ab. Antworte NUR mit JSON, ohne Erklärung:
+{"name": "Marke Produkt Sorte Menge, z. B. Bonduelle Kidneybohnen 400 g"}
+Nur was lesbar oder eindeutig erkennbar ist, nichts erfinden, keine Werbesprüche. Unlesbar: {"name": null}
+"""
+
+
 @dataclass
 class PendingReceipt:
     """A read receipt waiting for confirmation."""
@@ -275,6 +282,31 @@ class ReceiptManager:
             "products": products,
             "locations": locations,
         }
+
+    async def async_product_name(self, image: bytes, content_type: str) -> dict[str, Any]:
+        """Product name read from a photo of the package (the photo is deleted again)."""
+        if len(image) > MAX_IMAGE_BYTES:
+            raise HomeAssistantError("Das Foto ist zu groß")
+        entity = self._ai_entity()
+        suffix, mime = media_kind(content_type, image)
+        path = self.folder / f"{uuid.uuid4().hex[:12]}{suffix}"
+
+        def _save() -> None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(image)
+
+        await self.hass.async_add_executor_job(_save)
+        try:
+            answer = await async_ai_json(
+                self.hass, entity, "Produktname lesen", NAME_INSTRUCTIONS,
+                [{
+                    "media_content_id": f"media-source://media_source/local/{MEDIA_SUBDIR}/{path.name}",
+                    "media_content_type": mime,
+                }],
+            )
+        finally:
+            await self.hass.async_add_executor_job(lambda: path.unlink(missing_ok=True))
+        return {"name": str(answer.get("name") or "").strip()}
 
     async def async_discard(self, receipt_id: str) -> None:
         pending = self.pending.pop(receipt_id, None)

@@ -340,6 +340,10 @@
         "name": {
           "name": "Name",
           "description": "Product name"
+        },
+        "location": {
+          "name": "Location",
+          "description": "Name or ID of the storage location in Grocy. Empty = default location."
         }
       }
     },
