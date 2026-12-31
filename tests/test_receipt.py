@@ -187,3 +187,36 @@ def test_discount_lines_are_dropped() -> None:
     }
     names = [it["name"] for it in normalize(data, set())["items"]]
     assert names == ["Bio Vollmilch", "Butter"]
+
+
+async def test_long_receipt_retries_compact(hass: HomeAssistant, tmp_path) -> None:
+    """Gemini MAX_TOKENS on a long receipt → second, compact request (rows as lists)."""
+    from homeassistant.exceptions import HomeAssistantError
+
+    hass.config.media_dirs = {"local": str(tmp_path)}
+    entry, _, _ = await _setup(hass)
+    calls = []
+
+    async def generate(call: ServiceCall):
+        calls.append(call.data)
+        if len(calls) == 1:
+            raise HomeAssistantError(
+                "Sorry, I had a problem getting a response from Google Generative AI. "
+                "Reason: FinishReason.MAX_TOKENS"
+            )
+        return {"conversation_id": "c", "data": json.dumps(
+            {"store": "Kaufland", "date": "2026-12-30", "total": 282.25,
+             "rows": [["Kartoffeln", 2, 1.79, None, 0], ["Gouda", 4, 1.59, None, 1]]}
+        )}
+
+    hass.states.async_set("ai_task.gemini", "unknown")
+    hass.services.async_register(
+        "ai_task", "generate_data", generate, supports_response=SupportsResponse.ONLY
+    )
+    result = await entry.runtime_data.receipts.async_analyze(b"%PDF-1.7 bon", "application/pdf", "u")
+    assert len(calls) == 2
+    assert "rows" in calls[1]["instructions"]
+    assert [(it["name"], it["amount"], it["chilled"]) for it in result["items"]] == [
+        ("Kartoffeln", 2, False), ("Gouda", 4, True)
+    ]
+    assert result["store"] == "Kaufland"

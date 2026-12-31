@@ -42,10 +42,11 @@ Antworte NUR mit JSON, ohne Erklärung, in genau dieser Form:
 {{"store": "Name des Geschäfts", "date": "JJJJ-MM-TT oder null", "total": Gesamtbetrag in Euro oder null,
  "items": [{{"text": "Zeile wie auf dem Bon", "name": "lesbarer Produktname ohne Kassenkürzel",
    "amount": Stückzahl als ganze Zahl, "unit_price": Preis pro Stück in Euro oder null,
-   "product_id": ID aus der Produktliste unten oder null, "chilled": true bei Kühlware,
-   "skip": true bei Pfand, Leergut, Tüten, Zwischensummen und Zahlungszeilen}}]}}
+   "product_id": ID aus der Produktliste unten oder null, "chilled": true bei Kühlware}}]}}
 
 Regeln:
+- Pfand, Leergut, Tüten, Summen-, Steuer- und Zahlungszeilen gar nicht ausgeben.
+- Kurz antworten: "text" höchstens 25 Zeichen, Felder mit null oder false weglassen.
 - Rabatt-, Coupon- und Aktionszeilen ("Rabatt", "Preisvorteil", "-0,50") sind KEINE Artikel: nie als eigene Zeile
   ausgeben, sondern den Betrag in den Preis des Artikels darüber einrechnen.
 - Zeilen wie "2 x 1,29" gehören zur Zeile darüber: amount 2, unit_price 1.29.
@@ -74,6 +75,40 @@ Regeln:
 Produktliste (ID: Name):
 {products}
 """
+
+
+COMPACT_HINT = """
+
+WICHTIG, die letzte Antwort war zu lang: Antworte jetzt so knapp wie möglich, ohne Nachdenken
+über Einzelheiten. Statt "items" eine Liste "rows", jede Zeile genau
+[name, amount, unit_price oder null, product_id oder null, 1 bei Kühlware sonst 0], z. B.
+{{"store": "…", "date": "…", "total": 12.5, "rows": [["Bio Vollmilch", 2, 1.29, 17, 1]]}}
+Kein "text", keine anderen Felder.
+"""
+
+
+def rows_to_items(data: dict[str, Any]) -> dict[str, Any]:
+    """Compact answer (rows as lists) → the usual items format."""
+    rows = data.get("rows")
+    if not isinstance(rows, list):
+        return data
+    items = []
+    for row in rows:
+        if isinstance(row, dict):
+            items.append(row)
+            continue
+        if not isinstance(row, (list, tuple)) or not row:
+            continue
+        row = list(row) + [None] * (5 - len(row))
+        items.append(
+            {"name": row[0], "amount": row[1], "unit_price": row[2],
+             "product_id": row[3], "chilled": bool(row[4])}
+        )
+    return {**{k: v for k, v in data.items() if k != "rows"}, "items": items}
+
+
+def _too_long(err: Exception) -> bool:
+    return "MAX_TOKENS" in str(err).upper()
 
 
 NAME_INSTRUCTIONS = """Das Foto zeigt die Verpackung eines Produkts aus einem Haushalt.
@@ -236,21 +271,32 @@ class ReceiptManager:
         pending = PendingReceipt(receipt_id, path, user_id, mode="shelf" if shelf else "receipt")
         self.pending[receipt_id] = pending
         try:
-            answer = await async_ai_json(
-                self.hass,
-                self._ai_entity(),
-                "Regal erfassen" if shelf else "Kassenbon einlesen",
-                (SHELF_INSTRUCTIONS if shelf else INSTRUCTIONS).format(
-                    products="\n".join(f"{p['id']}: {p['name']}" for p in products)
-                ),
-                [
-                    {
-                        "media_content_id": f"media-source://media_source/local/{MEDIA_SUBDIR}/{path.name}",
-                        "media_content_type": mime,
-                    }
-                ],
+            prompt = (SHELF_INSTRUCTIONS if shelf else INSTRUCTIONS).format(
+                products="\n".join(f"{p['id']}: {p['name']}" for p in products)
             )
-            data = normalize(answer, {p["id"] for p in products})
+            task = "Regal erfassen" if shelf else "Kassenbon einlesen"
+            try:
+                answer = await async_ai_json(
+                    self.hass, self._ai_entity(), task, prompt, [dict(attachment)]
+                )
+            except HomeAssistantError as err:
+                if not _too_long(err):
+                    raise
+                # Long receipts (e.g. 90 lines from Kaufland) hit the AI's answer limit:
+                # ask again for a much shorter answer.
+                _LOGGER.info("KI-Antwort zu lang, frage kompakt nach")
+                try:
+                    answer = await async_ai_json(
+                        self.hass, self._ai_entity(), task,
+                        prompt + COMPACT_HINT.format(), [dict(attachment)],
+                    )
+                except HomeAssistantError as err2:
+                    if not _too_long(err2):
+                        raise
+                    raise HomeAssistantError(
+                        "Der Bon ist zu lang für die KI. Bitte in zwei Teilen fotografieren"
+                    ) from err2
+            data = normalize(rows_to_items(answer), {p["id"] for p in products})
         except Exception:
             await self.async_discard(receipt_id)
             raise
